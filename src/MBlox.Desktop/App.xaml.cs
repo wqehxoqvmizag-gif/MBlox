@@ -1,4 +1,6 @@
+using System.IO;
 using System.Windows;
+using MBlox.Core.FastFlags;
 using MBlox.Core.Launch;
 using MBlox.Desktop.UI;
 using MBlox.Desktop.Windows;
@@ -10,8 +12,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        var service = new LaunchService(new WindowsPlayerLocator(), new WindowsPlayerLauncher());
-        MainWindow = new LaunchWindow(new LaunchViewModel(service));
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MBlox");
+        var store = new FastFlagStore(Path.Combine(root, "Backups"), PlayerSettings.Resolve, PlayerSettings.IsRunning);
+        var library = new ProfileLibrary(Path.Combine(root, "Profiles"));
+        var service = new LaunchService(new WindowsPlayerLocator(), new WindowsPlayerLauncher(), flags: store);
+        MainWindow = new LaunchWindow(new LaunchViewModel(service),
+            plan => new FlagEditorModel(service, store, library, plan));
         MainWindow.Show();
     }
 }

@@ -11,6 +11,8 @@
     <Using Include="Xunit" />
     <!-- Exercise the window state and commands on Linux without loading WindowsDesktop. -->
     <Compile Include="..\..\src\MBlox.Desktop\UI\LaunchViewModel.cs" Link="UI\LaunchViewModel.cs" />
+    <Compile Include="..\..\src\MBlox.Desktop\UI\FlagEditorModel.cs" Link="UI\FlagEditorModel.cs" />
+    <Compile Include="..\..\src\MBlox.Desktop\Windows\PlayerSettings.cs" Link="Windows\PlayerSettings.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\Windows\WindowsPlayerLocator.cs" Link="Windows\WindowsPlayerLocator.cs" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
   </ItemGroup>

@@ -48,7 +48,28 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <StackPanel Margin="0,0,0,24">
-                    <TextBlock Text="Быстрый запуск" FontWeight="SemiBold" FontSize="27"/>
+                    <Grid>
+                        <TextBlock Text="Быстрый запуск" FontWeight="SemiBold" FontSize="27"/>
+                        <Button HorizontalAlignment="Right" Click="OpenFlags" ToolTip="Профили и восстановление (Ctrl+P)"
+                                AutomationProperties.Name="Настроить FastFlags" AutomationProperties.AutomationId="FastFlags"
+                                Background="{StaticResource Panel}" Padding="12,7">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Launching}" Value="True">
+                                            <Setter Property="IsEnabled" Value="False"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="FastFlags" Foreground="{StaticResource Text}" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding ProfileLabel}" MaxWidth="170" TextTrimming="CharacterEllipsis"
+                                           Foreground="{StaticResource Accent}" Margin="12,0"/>
+                                <Path Style="{StaticResource Symbol}" Data="M0,0 L4,4 L0,8"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
                     <TextBlock Text="Введите PlaceId игры или добавьте JobId для входа на конкретный сервер."
                                Foreground="{StaticResource Subtle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
                 </StackPanel>

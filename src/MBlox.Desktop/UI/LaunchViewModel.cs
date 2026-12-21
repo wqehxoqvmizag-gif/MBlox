@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MBlox.Core.FastFlags;
 using MBlox.Core.Launch;
 using static MBlox.Desktop.UI.StepState;
 
@@ -23,6 +24,16 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
     [ObservableProperty] private string _hint = "Например, 920587237";
     [ObservableProperty] private bool _inputError;
     [ObservableProperty] private LaunchPanel _panel = Empty;
+    [ObservableProperty] private string _profileLabel = "Без изменений";
+    public FlagPlan? SelectedPlan { get; private set; }
+
+    public void SelectProfile(FlagPlan? plan, bool restored = false)
+    {
+        SelectedPlan = plan;
+        ProfileLabel = plan == null ? "Без изменений" : $"{plan.Profile.Name} · {plan.Changes.Count}";
+        DescribeTarget();
+        if (restored) Panel = new("Исходные настройки восстановлены", "Для запуска используется текущий файл.", Active);
+    }
 
     [ObservableProperty] private string _playerLabel = "Проверяем Roblox Player…";
     [ObservableProperty] private string? _playerTooltip;
@@ -149,13 +160,24 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
         Checking = false;
         try
         {
-            var result = await service.LaunchAsync(TargetText, ShowStep);
+            var result = await service.LaunchAsync(TargetText, ShowStep, SelectedPlan);
             if (result.Player != null) SetPlayer(result.Player);
             switch (result.Outcome)
             {
                 case LaunchOutcome.Sent:
+                    var applied = SelectedPlan;
+                    SelectedPlan = null;
+                    ProfileLabel = "Без изменений";
                     Panel = new("Запрос передан Windows",
-                        "Подключение к игре можно проверить в окне Roblox Player.", Complete, Complete, Complete);
+                        applied is { Changes.Count: > 0 }
+                            ? $"Записан профиль «{applied.Profile.Name}». Откат доступен в FastFlags после закрытия Player."
+                            : "Подключение к игре можно проверить в окне Roblox Player.", Complete, Complete, Complete);
+                    break;
+                case LaunchOutcome.FlagsBlocked:
+                case LaunchOutcome.RestoreBlocked:
+                    Panel = new(result.Outcome == LaunchOutcome.FlagsBlocked
+                        ? "Запуск остановлен в FastFlags" : "Не удалось откатить FastFlags после сбоя",
+                        result.Message ?? "Откройте FastFlags заново.", Complete, Complete, Problem);
                     break;
                 case LaunchOutcome.Duplicate:
                     Panel = new("Запрос уже отправлен",
@@ -193,6 +215,8 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
             LaunchStep.Validate => new("Проверяем цель…", "Проверка формата идентификаторов.", Active),
             LaunchStep.CheckPlayer => new("Проверяем Roblox Player…",
                 "Ищем установленный клиент и проверяем настройки Windows.", Complete, Active),
+            LaunchStep.ApplyFlags => new("Проверяем FastFlags…",
+                "Сверяем файл с предпросмотром и сохраняем резервную копию перед записью.", Complete, Complete, Active),
             _ => new("Открываем Roblox Player…", "Передаём запрос Windows.", Complete, Complete, Active)
         };
     }

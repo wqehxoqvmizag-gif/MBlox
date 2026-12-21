@@ -1,13 +1,16 @@
+using MBlox.Core.FastFlags;
+
 namespace MBlox.Core.Launch;
 
-public enum LaunchStep { Validate, CheckPlayer, Dispatch }
-public enum LaunchOutcome { Sent, InvalidTarget, PlayerUnavailable, Cancelled, Failed, Busy, Duplicate }
+public enum LaunchStep { Validate, CheckPlayer, ApplyFlags, Dispatch }
+public enum LaunchOutcome { Sent, InvalidTarget, PlayerUnavailable, Cancelled, Failed, Busy, Duplicate, FlagsBlocked, RestoreBlocked }
 
 public sealed record LaunchResult(LaunchOutcome Outcome,
-    PlayerInstallation? Player = null, TargetError Error = TargetError.None);
+    PlayerInstallation? Player = null, TargetError Error = TargetError.None, string? Message = null);
 
 /// <summary>Runs a single request through validation, fresh detection and OS handoff.</summary>
-public sealed class LaunchService(IPlayerLocator locator, IPlayerLauncher launcher, TimeProvider? clock = null)
+public sealed class LaunchService(IPlayerLocator locator, IPlayerLauncher launcher, TimeProvider? clock = null,
+    FastFlagStore? flags = null)
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private static readonly TimeSpan RepeatWindow = TimeSpan.FromSeconds(2);
@@ -17,7 +20,8 @@ public sealed class LaunchService(IPlayerLocator locator, IPlayerLauncher launch
 
     public Task<PlayerInstallation> CheckPlayerAsync() => Task.Run(locator.Find);
 
-    public async Task<LaunchResult> LaunchAsync(string? input, Action<LaunchStep>? onStep = null)
+    public async Task<LaunchResult> LaunchAsync(string? input, Action<LaunchStep>? onStep = null,
+        FlagPlan? plan = null)
     {
         if (Interlocked.Exchange(ref _launching, 1) != 0)
             return new(LaunchOutcome.Busy);
@@ -37,8 +41,42 @@ public sealed class LaunchService(IPlayerLocator locator, IPlayerLauncher launch
             if (player.Status != PlayerStatus.Ready)
                 return new(LaunchOutcome.PlayerUnavailable, player);
 
-            onStep?.Invoke(LaunchStep.Dispatch);
-            var result = await Task.Run(() => launcher.Open(target));
+            if (plan != null)
+            {
+                if (flags == null) return new(LaunchOutcome.FlagsBlocked, player, Message: "FastFlags недоступны.");
+                onStep?.Invoke(LaunchStep.ApplyFlags);
+                try
+                {
+                    await Task.Run(() => flags.Apply(player, plan));
+                }
+                catch (Exception ex) when (FlagErrors.IsExpected(ex))
+                {
+                    return new(LaunchOutcome.FlagsBlocked, player, Message: FlagErrors.Describe(ex));
+                }
+            }
+
+            DispatchResult result;
+            try
+            {
+                onStep?.Invoke(LaunchStep.Dispatch);
+                result = await Task.Run(() => launcher.Open(target));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                or System.ComponentModel.Win32Exception)
+            {
+                result = DispatchResult.Failed;
+            }
+            if (result != DispatchResult.Sent && plan is { Changes.Count: > 0 })
+            {
+                try
+                {
+                    await Task.Run(() => flags!.UndoFailedLaunch(player, plan));
+                }
+                catch (Exception ex) when (FlagErrors.IsExpected(ex))
+                {
+                    return new(LaunchOutcome.RestoreBlocked, player, Message: FlagErrors.Describe(ex));
+                }
+            }
             switch (result)
             {
                 case DispatchResult.Sent:

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using MBlox.Core.FastFlags;
 using MBlox.Core.Launch;
 using MBlox.Desktop.Windows;
 
@@ -10,18 +11,30 @@ namespace MBlox.Desktop.UI;
 public partial class LaunchWindow : Window
 {
     private readonly LaunchViewModel _model;
+    private readonly Func<FlagPlan?, FlagEditorModel> _createEditor;
 
-    internal LaunchWindow(LaunchViewModel model)
+    internal LaunchWindow(LaunchViewModel model, Func<FlagPlan?, FlagEditorModel> createEditor)
     {
         _model = model;
+        _createEditor = createEditor;
         InitializeComponent();
         DataContext = model;
+        Closing += (_, args) => args.Cancel = _model.Launching;
         StateChanged += (_, _) =>
         {
             bool maximized = WindowState == WindowState.Maximized;
             Frame.Padding = maximized ? SystemParameters.WindowResizeBorderThickness : new Thickness(0);
             SizeIcon.Data = Geometry.Parse(maximized ? "M0,3 H8 V11 H0 Z M3,3 V0 H11 V8 H8" : "M0,0 H10 V10 H0 Z");
         };
+    }
+
+    private void OpenFlags(object sender, RoutedEventArgs e)
+    {
+        if (_model.Launching) return;
+        var editor = new FlagEditorWindow(_createEditor(_model.SelectedPlan)) { Owner = this };
+        if (editor.ShowDialog() == true)
+            _model.SelectProfile(editor.Selection, editor.Restored);
+        TargetInput.Focus();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -38,7 +51,12 @@ public partial class LaunchWindow : Window
             return;
         }
         if (_model.Launching) return;
-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.L)
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.P)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) OpenFlags(sender, e);
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.L)
         {
             TargetInput.Focus();
             TargetInput.SelectAll();

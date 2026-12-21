@@ -58,7 +58,7 @@ internal sealed class WindowsPlayerLocator : IPlayerLocator
         return new(HasLocalPlayer(roots) ? PlayerStatus.RegistrationMissing : PlayerStatus.NotInstalled);
     }
 
-    private static IEnumerable<string> InstallRoots()
+    internal static IEnumerable<string> InstallRoots()
     {
         yield return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         yield return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);

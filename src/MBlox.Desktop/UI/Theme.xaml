@@ -1,0 +1,148 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:MBlox.Desktop.UI">
+    <SolidColorBrush x:Key="Canvas" Color="#111318"/>
+    <SolidColorBrush x:Key="Panel" Color="#191C23"/>
+    <SolidColorBrush x:Key="Line" Color="#303541"/>
+    <SolidColorBrush x:Key="Text" Color="#EDF0F5"/>
+    <SolidColorBrush x:Key="Subtle" Color="#A7AFBE"/>
+    <SolidColorBrush x:Key="Accent" Color="#B6A1FF"/>
+    <SolidColorBrush x:Key="Good" Color="#76D6B2"/>
+    <SolidColorBrush x:Key="Alert" Color="#FF9D95"/>
+    <BooleanToVisibilityConverter x:Key="VisibleWhen"/>
+
+    <Style TargetType="ToolTip">
+        <Setter Property="Background" Value="{StaticResource Panel}"/>
+        <Setter Property="Foreground" Value="{StaticResource Text}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+        <Setter Property="Padding" Value="10,6"/>
+    </Style>
+    <Style x:Key="Action" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Padding" Value="8"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Surface" CornerRadius="5" Background="{TemplateBinding Background}"
+                            BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="#2A2F39"/>
+                            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="#383C49"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value=".48"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Caption" TargetType="Button" BasedOn="{StaticResource Action}">
+        <Setter Property="Width" Value="44"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="Cursor" Value="Arrow"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+    </Style>
+    <Style x:Key="LaunchButton" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="#181426"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Surface" Background="{StaticResource Accent}" CornerRadius="6"
+                            BorderThickness="2" BorderBrush="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="#C6B6FF"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="White"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="#A28AE9"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Surface" Property="Opacity" Value=".6"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Symbol" TargetType="Path">
+        <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+        <Setter Property="StrokeThickness" Value="1.5"/>
+        <Setter Property="StrokeLineJoin" Value="Round"/>
+        <Setter Property="StrokeStartLineCap" Value="Round"/>
+        <Setter Property="StrokeEndLineCap" Value="Round"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="Step" TargetType="ContentControl">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Grid Width="24" Height="24">
+                            <Ellipse x:Name="Circle" Stroke="#505766"/>
+                            <TextBlock x:Name="Number" Text="{TemplateBinding Tag}" FontSize="12"
+                                       VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            <Path x:Name="Check" Data="M 1 6 L 4.5 9.5 L 11 2.5" Stroke="{StaticResource Good}"
+                                  StrokeLineJoin="Round" StrokeThickness="1.8" HorizontalAlignment="Center"
+                                  VerticalAlignment="Center" Visibility="Collapsed"/>
+                        </Grid>
+                        <TextBlock Text="{TemplateBinding Content}" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="DataContext" Value="{x:Static ui:StepState.Active}">
+                            <Setter TargetName="Circle" Property="Fill" Value="{StaticResource Accent}"/>
+                            <Setter TargetName="Circle" Property="Stroke" Value="{StaticResource Accent}"/>
+                            <Setter TargetName="Number" Property="Foreground" Value="{StaticResource Canvas}"/>
+                            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                        </Trigger>
+                        <Trigger Property="DataContext" Value="{x:Static ui:StepState.Complete}">
+                            <Setter TargetName="Circle" Property="Fill" Value="#1B3331"/>
+                            <Setter TargetName="Circle" Property="Stroke" Value="#355951"/>
+                            <Setter TargetName="Number" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                        </Trigger>
+                        <Trigger Property="DataContext" Value="{x:Static ui:StepState.Problem}">
+                            <Setter TargetName="Circle" Property="Stroke" Value="{StaticResource Alert}"/>
+                            <Setter TargetName="Number" Property="Text" Value="!"/>
+                            <Setter Property="Foreground" Value="{StaticResource Alert}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Keycap" TargetType="Border">
+        <Setter Property="CornerRadius" Value="4"/>
+        <Setter Property="BorderBrush" Value="#383E49"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="5,1"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="16,0,6,0"/>
+    </Style>
+</ResourceDictionary>

@@ -1,0 +1,241 @@
+<Window x:Class="MBlox.Desktop.UI.LaunchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MBlox — Быстрый запуск" Language="ru-RU"
+        Width="824" Height="502" MinWidth="690" MinHeight="480"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource Canvas}"
+        Foreground="{StaticResource Text}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Loaded="OnLoaded" PreviewKeyDown="OnPreviewKeyDown">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="50" GlassFrameThickness="0" CornerRadius="0"
+                      ResizeBorderThickness="6" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+    <Border BorderBrush="{StaticResource Line}" BorderThickness="1" x:Name="Frame">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="52"/>
+                <RowDefinition/>
+                <RowDefinition Height="54"/>
+            </Grid.RowDefinitions>
+
+            <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                <Grid Margin="24,0,8,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Data="M0 16 V0 H5 L11 8 L17 0 H22 V16 H17 V7 L11 15 L5 7 V16 Z"
+                              Fill="{StaticResource Accent}" VerticalAlignment="Center"/>
+                        <TextBlock Text="MBlox" FontSize="17" FontWeight="SemiBold" Margin="10,0,0,1"/>
+                    </StackPanel>
+                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Caption}" Click="Minimize" AutomationProperties.Name="Свернуть">
+                            <Path Data="M0,5 H11" StrokeThickness="1" Style="{StaticResource Symbol}"/>
+                        </Button>
+                        <Button Style="{StaticResource Caption}" Click="ToggleSize" AutomationProperties.Name="Размер окна">
+                            <Path x:Name="SizeIcon" Data="M0,0 H10 V10 H0 Z" StrokeThickness="1" Style="{StaticResource Symbol}"/>
+                        </Button>
+                        <Button Style="{StaticResource Caption}" Click="CloseWindow" AutomationProperties.Name="Закрыть">
+                            <Path Data="M0,0 L10,10 M0,10 L10,0" StrokeThickness="1.25" Style="{StaticResource Symbol}"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" Margin="36,12" MaxWidth="900" VerticalAlignment="Center">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel Margin="0,0,0,24">
+                    <TextBlock Text="Быстрый запуск" FontWeight="SemiBold" FontSize="27"/>
+                    <TextBlock Text="Введите PlaceId игры или добавьте JobId для входа на конкретный сервер."
+                               Foreground="{StaticResource Subtle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <Grid Grid.Row="1" Height="52">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="172"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Background="{StaticResource Panel}" BorderThickness="1" CornerRadius="6">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="#424958"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                        <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding InputError}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{StaticResource Alert}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid Margin="16,0,8,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Path Data="M6,0 L3,16 M13,0 L10,16 M1,5 H16 M0,11 H15"
+                                  Stroke="{StaticResource Subtle}" StrokeThickness="1.6" VerticalAlignment="Center"/>
+                            <Grid Grid.Column="1" Margin="10,0,6,0">
+                                <TextBox x:Name="TargetInput" AutomationProperties.Name="PlaceId или PlaceId:JobId"
+                                         AutomationProperties.AutomationId="TargetInput"
+                                         Text="{Binding TargetText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         IsReadOnly="{Binding Launching}" MaxLength="128"
+                                         FontFamily="Cascadia Mono, Consolas" FontSize="16"
+                                         Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}"
+                                         CaretBrush="{StaticResource Accent}" SelectionBrush="#7765AB" SelectionOpacity=".75"
+                                         FocusVisualStyle="{x:Null}" VerticalContentAlignment="Center"
+                                         Padding="2,0" DataObject.Pasting="OnPasting">
+                                    <TextBox.Template>
+                                        <ControlTemplate TargetType="TextBox">
+                                            <Border Background="Transparent">
+                                                <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                                              VerticalAlignment="Center" HorizontalScrollBarVisibility="Hidden"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </TextBox.Template>
+                                </TextBox>
+                                <TextBlock Text="PlaceId или PlaceId:JobId" IsHitTestVisible="False"
+                                           VerticalAlignment="Center" Margin="4,0" Foreground="{StaticResource Subtle}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding TargetText}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                            <Button Grid.Column="2" Style="{StaticResource Action}" Click="PasteTarget"
+                                    ToolTip="Вставить из буфера обмена (Ctrl+V)" AutomationProperties.Name="Вставить">
+                                <Path Style="{StaticResource Symbol}" Data="M5,3 H2 V17 H15 V3 H12 M6,1 H11 V5 H6 Z M6,9 H11 M6,12 H10"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+                    <Button Grid.Column="2" Style="{StaticResource LaunchButton}" Command="{Binding LaunchCommand}"
+                            AutomationProperties.Name="Запустить" AutomationProperties.AutomationId="Launch"
+                            IsDefault="True" ToolTip="Запустить игру (Enter)">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M0,0 L11,7 L0,14 Z" Fill="#181426" VerticalAlignment="Center"/>
+                            <TextBlock Margin="10,0,14,1" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="Запустить"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Launching}" Value="True">
+                                                <Setter Property="Text" Value="Запуск…"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Path Style="{StaticResource Symbol}" Stroke="#50446C" Data="M14,0 V8 H1 M5,4 L1,8 L5,12"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <TextBlock Grid.Row="2" Text="{Binding Hint}" FontSize="13" Margin="1,8,0,0" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="InputHint">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding InputError}" Value="True">
+                                    <Setter Property="Foreground" Value="{StaticResource Alert}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <Border Grid.Row="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                        BorderThickness="1" CornerRadius="7" Padding="22,20" Margin="0,26,0,0">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ContentControl Style="{StaticResource Step}" Tag="1" Content="Цель"
+                                            DataContext="{Binding Panel.Target}"/>
+                            <Rectangle Grid.Column="1" Height="1" Fill="#3A414E" Margin="18,0"/>
+                            <ContentControl Grid.Column="2" Style="{StaticResource Step}" Tag="2" Content="Roblox Player"
+                                            DataContext="{Binding Panel.Player}"/>
+                            <Rectangle Grid.Column="3" Height="1" Fill="#3A414E" Margin="18,0"/>
+                            <ContentControl Grid.Column="4" Style="{StaticResource Step}" Tag="3" Content="Запуск"
+                                            DataContext="{Binding Panel.Launch}"/>
+                        </Grid>
+                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,18,0,0" Padding="0,14,0,0">
+                            <DockPanel MinHeight="60">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Foreground="{StaticResource Accent}"
+                                        Background="#292636" Click="DownloadPlayer" Margin="14,0,0,0" Padding="12,8"
+                                        VerticalAlignment="Center" Visibility="{Binding Panel.OfferInstall, Converter={StaticResource VisibleWhen}}"
+                                        AutomationProperties.Name="Открыть страницу загрузки Roblox">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Скачать Player" FontWeight="SemiBold"/>
+                                        <Path Style="{StaticResource Symbol}" Data="M1,10 L10,1 M2,1 H10 V9" Margin="8,0,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                                <StackPanel>
+                                    <TextBlock FontWeight="SemiBold" FontSize="16" Text="{Binding Panel.Heading}"
+                                               TextWrapping="Wrap" AutomationProperties.AutomationId="Status"
+                                               AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock Text="{Binding Panel.Detail}" Foreground="{StaticResource Subtle}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0" FontSize="13"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="24,0"
+                    TextElement.FontSize="12" TextElement.Foreground="{StaticResource Subtle}">
+                <DockPanel VerticalAlignment="Center">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Style="{StaticResource Keycap}"><TextBlock Text="Ctrl+L"/></Border>
+                        <TextBlock Text="К вводу" VerticalAlignment="Center"/>
+                        <Border Style="{StaticResource Keycap}"><TextBlock Text="Esc"/></Border>
+                        <TextBlock Text="Очистить" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Margin="0,0,9,0">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="#E3B375"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding PlayerReady}" Value="True">
+                                        <Setter Property="Fill" Value="{StaticResource Good}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Checking}" Value="True">
+                                        <Setter Property="Fill" Value="{StaticResource Subtle}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding PlayerLabel}" VerticalAlignment="Center" MaxWidth="310"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding PlayerTooltip}" AutomationProperties.AutomationId="Player"/>
+                        <Button Grid.Column="1" Command="{Binding RefreshCommand}" Style="{StaticResource Action}" Margin="6,0,0,0"
+                                ToolTip="Проверить установку (F5)" AutomationProperties.Name="Повторить проверку">
+                            <Path Style="{StaticResource Symbol}" Data="M13,5 A6,6 0 1 0 13,10 M13,1 V5 H9"/>
+                        </Button>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

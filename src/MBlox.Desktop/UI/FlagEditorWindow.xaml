@@ -1,194 +1,69 @@
-<Window x:Class="MBlox.Desktop.UI.FlagEditorWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="MBlox — FastFlags" Width="948" Height="662" MinWidth="830" MinHeight="570"
-        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Language="ru-RU"
-        Background="{StaticResource Canvas}" Foreground="{StaticResource Text}" FontSize="14"
-        FontFamily="Segoe UI Variable Text, Segoe UI" TextOptions.TextFormattingMode="Display"
-        UseLayoutRounding="True" Loaded="OnLoaded">
-    <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="46" GlassFrameThickness="0" CornerRadius="0"
-                      ResizeBorderThickness="6" UseAeroCaptionButtons="False"/>
-    </WindowChrome.WindowChrome>
-    <Window.Resources>
-        <Style TargetType="TextBox">
-            <Setter Property="Background" Value="{StaticResource Panel}"/>
-            <Setter Property="Foreground" Value="{StaticResource Text}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
-            <Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
-            <Setter Property="SelectionBrush" Value="#7765AB"/>
-            <Setter Property="Padding" Value="10,7"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TextBox">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="5"
-                                BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
-                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-        <Style TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Row" Background="Transparent" Margin="0,2" Padding="12,10" CornerRadius="5">
-                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Row" Property="Background" Value="#242831"/>
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Row" Property="Background" Value="#2C273D"/>
-                                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
-    <Border BorderBrush="{StaticResource Line}" BorderThickness="1">
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="52"/>
-                <RowDefinition/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-            <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
-                <DockPanel Margin="24,0,8,0">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource Caption}" IsCancel="True"
-                            AutomationProperties.Name="Закрыть без выбора">
-                        <Path Style="{StaticResource Symbol}" Data="M0,0 L10,10 M0,10 L10,0"/>
-                    </Button>
-                    <TextBlock Text="FastFlags" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding Destination}" FontSize="12" TextTrimming="CharacterEllipsis"
-                               Foreground="{StaticResource Subtle}" Margin="18,2,10,0" VerticalAlignment="Center"/>
-                </DockPanel>
-            </Border>
-            <Grid Grid.Row="1" IsEnabled="{Binding Ready}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="204"/>
-                    <ColumnDefinition/>
-                </Grid.ColumnDefinitions>
-                <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" Padding="14,22,14,18">
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Top" Text="Профили" Margin="10,0,0,12" FontWeight="SemiBold"/>
-                        <TextBlock DockPanel.Dock="Bottom" Margin="10,12,8,0" FontSize="12" Foreground="{StaticResource Subtle}"
-                                   TextWrapping="Wrap" Text="Для своей копии измените название и нажмите «Сохранить копию»."/>
-                        <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                                 Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch"
-                                 AutomationProperties.Name="Профили FastFlags" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
-                    </DockPanel>
-                </Border>
-                <Grid Grid.Column="1" Margin="24,18,24,10">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="1.25*"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="1*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Margin="10,0,0,0" Padding="14,8" Style="{StaticResource Action}"
-                                Foreground="{StaticResource Accent}" Background="#292636" Click="Save"
-                                IsEnabled="{Binding CanSave}" Content="Сохранить копию"/>
-                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="40"
-                                 AutomationProperties.Name="Название профиля" FontWeight="SemiBold"/>
-                    </DockPanel>
-                    <DockPanel Grid.Row="1" Margin="0,8,0,4">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Content="Допустимые флаги"
-                                Foreground="{StaticResource Accent}" Click="ShowList" x:Name="ListButton"/>
-                        <TextBlock Text="Параметры JSON" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                    </DockPanel>
-                    <Popup x:Name="FlagList" PlacementTarget="{Binding ElementName=ListButton}" Placement="Bottom"
-                           StaysOpen="False" AllowsTransparency="True">
-                        <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
-                                BorderThickness="1" CornerRadius="6" Padding="12">
-                            <TextBox FontFamily="Consolas" FontSize="13" Text="{Binding AllowedList, Mode=OneWay}"
-                                     Height="300" Width="430" IsReadOnly="True" VerticalContentAlignment="Top"
-                                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Флаги и типы"/>
-                        </Border>
-                    </Popup>
-                    <TextBox Grid.Row="2" Text="{Binding Json, UpdateSourceTrigger=PropertyChanged}"
-                             AutomationProperties.Name="Значения флагов в JSON" FontFamily="Cascadia Mono, Consolas"
-                             FontSize="13" MaxLength="16384" VerticalContentAlignment="Top" Padding="12,9"
-                             AcceptsReturn="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
-                    <Grid Grid.Row="3" Margin="0,16,0,10" TextElement.Foreground="{StaticResource Subtle}" TextElement.FontSize="13">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition/>
-                            <ColumnDefinition Width="100"/>
-                            <ColumnDefinition Width="100"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Изменения" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
-                        <TextBlock Grid.Column="1" Text="Сейчас"/>
-                        <TextBlock Grid.Column="2" Text="После"/>
-                    </Grid>
-                    <Border Grid.Row="4" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,1" Padding="0,5">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <ItemsControl ItemsSource="{Binding Plan.Changes}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,6" TextElement.FontFamily="Cascadia Mono, Consolas" TextElement.FontSize="13">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition/>
-                                                <ColumnDefinition Width="100"/>
-                                                <ColumnDefinition Width="100"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Key}" ToolTip="{Binding Key}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding Before}" Foreground="{StaticResource Subtle}"
-                                                       ToolTip="{Binding Before}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="2" Text="{Binding After}" Foreground="{StaticResource Good}"
-                                                       ToolTip="{Binding After}" TextTrimming="CharacterEllipsis"/>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
-                    </Border>
-                    <TextBlock Grid.Row="5" Text="{Binding Summary}" AutomationProperties.LiveSetting="Polite"
-                               TextWrapping="Wrap" Margin="0,12,0,0" MinHeight="38" MaxHeight="60" TextTrimming="CharacterEllipsis">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding CanSelect}" Value="False">
-                                        <Setter Property="Foreground" Value="{StaticResource Alert}"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </Grid>
-            </Grid>
-            <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="24,10,24,16">
-                <StackPanel>
-                    <TextBlock Text="{Binding Notice}" Foreground="{StaticResource Accent}" TextWrapping="Wrap"
-                               FontSize="13" Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite"/>
-                    <DockPanel Height="40" IsEnabled="{Binding Ready}">
-                        <Button DockPanel.Dock="Right" Width="202" Style="{StaticResource LaunchButton}"
-                                Content="Выбрать для запуска" Click="UseProfile" IsEnabled="{Binding CanSelect}"/>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Padding="14,6" Margin="0,0,12,0"
-                                ToolTip="Оставить текущий файл как есть" Content="Без изменений" Click="UseCurrent"/>
-                        <Button HorizontalAlignment="Left" Style="{StaticResource Action}" Padding="12,6"
-                                Background="{StaticResource Panel}" Content="Вернуть исходный файл" Click="Restore"
-                                IsEnabled="{Binding CanRestore}" ToolTipService.ShowOnDisabled="True"
-                                ToolTip="Доступно только при совпадении файла с записью MBlox"/>
-                    </DockPanel>
-                </StackPanel>
-            </Border>
-        </Grid>
-    </Border>
+<Window x:Class="MBlox.Desktop.UI.FlagEditorWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:ui="clr-namespace:MBlox.Desktop.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="FastFlags" Width="1000" Height="706" MinWidth="900" MinHeight="590" WindowStartupLocation="CenterOwner" Loaded="OnLoaded"
+ Background="#101116" Foreground="{StaticResource Text}" FontSize="14" FontFamily="Segoe UI Variable Text, Segoe UI">
+ <Window.Resources>
+  <Style TargetType="Button" BasedOn="{StaticResource Action}"><Setter Property="Background" Value="#2A2B3B"/><Setter Property="Foreground" Value="White"/><Setter Property="Margin" Value="3"/><Setter Property="Padding" Value="13,9"/></Style>
+  <Style TargetType="ListBox"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderThickness" Value="0"/><Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/><Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/><Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/></Style>
+  <Style TargetType="ListBoxItem">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+    <Border Name="Box" Padding="10,9" Margin="0,2" CornerRadius="10" Background="#1B1D27"><ContentPresenter/></Border>
+    <ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="Box" Property="Background" Value="#393050"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ToggleButton"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+   <Border Name="Rail" Width="42" Height="23" CornerRadius="12" Background="#50546B"><Ellipse Name="Dot" Fill="White" Width="17" Height="17" HorizontalAlignment="Left" Margin="3"/></Border>
+   <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Rail" Property="Background" Value="#8159DF"/><Setter TargetName="Dot" Property="HorizontalAlignment" Value="Right"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".35"/></Trigger></ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter></Style>
+ </Window.Resources>
+ <DockPanel Margin="24">
+  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+   <TextBlock Text="FastFlags" FontSize="27" FontWeight="SemiBold"/>
+   <TextBlock Text="{Binding Destination}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Subtle}" VerticalAlignment="Center" Margin="20,0"/>
+  </DockPanel>
+  <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" IsEnabled="{Binding Ready}">
+   <Button DockPanel.Dock="Right" Content="{DynamicResource Text0}" Foreground="White" Background="#7046D7" IsEnabled="{Binding CanSelect}" Click="UseProfile"/>
+   <Button DockPanel.Dock="Right" Content="{DynamicResource Text1}" Click="UseCurrent"/>
+   <Button DockPanel.Dock="Right" Content="{DynamicResource Text2}" Click="Restore" IsEnabled="{Binding CanRestore}"/>
+   <TextBlock Text="{Binding Notice, Converter={x:Static ui:Words.Converter}}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+  </DockPanel>
+  <DockPanel IsEnabled="{Binding Ready}">
+   <DockPanel Width="195" Margin="0,0,18,0">
+    <TextBlock DockPanel.Dock="Top" Text="{DynamicResource Text3}" FontWeight="SemiBold" Margin="6,8"/>
+    <Button DockPanel.Dock="Bottom" Content="{DynamicResource Text4}" Click="Save" IsEnabled="{Binding CanSave}"/>
+    <TextBox DockPanel.Dock="Bottom" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="8" Margin="3,8" MaxLength="40" Background="#242633" Foreground="White" CaretBrush="White" BorderThickness="0"/>
+    <Button DockPanel.Dock="Bottom" Content="{DynamicResource Text5}" Click="Custom"/>
+    <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding Selected,Mode=TwoWay}">
+     <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name, Converter={x:Static ui:Words.Converter}}" TextTrimming="CharacterEllipsis"/></DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+   </DockPanel>
+   <DockPanel>
+    <WrapPanel DockPanel.Dock="Top" Name="Categories" Margin="0,0,0,8">
+     <Button Content="{DynamicResource Text6}" Tag="0" Click="Category"/><Button Content="FPS" Tag="1" Click="Category"/>
+     <Button Content="{DynamicResource Text7}" Tag="2" Click="Category"/><Button Content="{DynamicResource Text8}" Tag="3" Click="Category"/>
+     <Button Content="{DynamicResource Text9}" Tag="4" Click="Category"/>
+    </WrapPanel>
+    <TextBlock DockPanel.Dock="Top" Name="Advice" TextWrapping="Wrap" Foreground="{StaticResource Subtle}" Margin="6,0,0,10"/>
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Summary, Converter={x:Static ui:Words.Converter}}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="6,8"/>
+    <ListBox DockPanel.Dock="Bottom" Name="Changes" ItemsSource="{Binding Plan.Changes}" Height="112" Visibility="Collapsed">
+     <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Key}" Width="390" FontFamily="Consolas"/><TextBlock Text="{Binding Before}"/><TextBlock Text="  →  "/><TextBlock Text="{Binding After}" Foreground="{StaticResource Good}"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+    <Button DockPanel.Dock="Bottom" Content="{DynamicResource Text10}" Click="Preview" HorizontalAlignment="Left"/>
+    <ListBox Name="Rows">
+     <ListBox.ItemTemplate><DataTemplate>
+      <DockPanel>
+       <CheckBox IsChecked="{Binding Included}" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="{DynamicResource Text11}"/>
+       <Grid DockPanel.Dock="Right" Width="156" IsEnabled="{Binding Included}">
+        <ToggleButton IsChecked="{Binding Enabled}" Visibility="{Binding BooleanVisibility}" HorizontalAlignment="Right"/>
+        <DockPanel Visibility="{Binding IntegerVisibility}">
+         <TextBlock DockPanel.Dock="Right" Width="48" TextAlignment="Right" VerticalAlignment="Center" Text="{Binding Number}"/>
+         <Slider Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Value}" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"/>
+        </DockPanel>
+       </Grid>
+       <StackPanel><TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold"/><TextBlock Text="{Binding Key}" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource Subtle}" Margin="0,5,0,0" TextWrapping="Wrap"/></StackPanel>
+      </DockPanel>
+     </DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+   </DockPanel>
+  </DockPanel>
+ </DockPanel>
 </Window>

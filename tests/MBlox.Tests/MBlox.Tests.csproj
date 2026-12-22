@@ -9,8 +9,14 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <Using Include="Xunit" />
+    <Compile Include="..\..\src\MBlox.Desktop\UI\ToolStorage.cs" Link="UI\ToolStorage.cs" />
+    <Compile Include="..\..\src\MBlox.Desktop\UI\AssetStore.cs" Link="UI\AssetStore.cs" />
     <!-- Exercise the window state and commands on Linux without loading WindowsDesktop. -->
     <Compile Include="..\..\src\MBlox.Desktop\UI\LaunchViewModel.cs" Link="UI\LaunchViewModel.cs" />
+    <Compile Include="..\..\src\MBlox.Desktop\UI\DiscordPresence.cs" Link="UI\DiscordPresence.cs" />
+    <Compile Include="..\..\src\MBlox.Desktop\UI\PortalModels.cs" Link="UI\PortalModels.cs" />
+    <Compile Include="..\..\src\MBlox.Desktop\UI\PortalReader.cs" Link="UI\PortalReader.cs" />
+    <Compile Include="..\..\src\MBlox.Desktop\UI\PortalViewModel.cs" Link="UI\PortalViewModel.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\UI\FlagEditorModel.cs" Link="UI\FlagEditorModel.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\Windows\PlayerSettings.cs" Link="Windows\PlayerSettings.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\Windows\WindowsPlayerLocator.cs" Link="Windows\WindowsPlayerLocator.cs" />

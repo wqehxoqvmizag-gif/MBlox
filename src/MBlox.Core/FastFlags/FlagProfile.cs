@@ -52,6 +52,7 @@ public sealed class FlagProfile
     private FlagProfile(string name, JsonObject values) => (Name, Values) = (name, values);
     public string Name { get; }
     internal JsonObject Values { get; }
+    public int Count => Values.Count;
     public string Json => Values.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
 
     public static FlagProfile Parse(string name, string json)

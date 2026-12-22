@@ -14,11 +14,12 @@ internal sealed record LaunchPanel(
 
 internal sealed partial class LaunchViewModel(LaunchService service) : ObservableObject
 {
-    private static readonly LaunchPanel Empty = new("Ожидание ввода",
-        "PlaceId — число после /games/ в адресе игры на сайте Roblox.", Active);
+    private static readonly LaunchPanel Empty = new("Библиотека игр",
+        "Ctrl+L — поиск по избранному и истории. Для ручного запуска выберите «Запуск по ID».", Active);
 
     private int _probeId;
     private PlayerInstallation? _player;
+    public PlayerInstallation? Player => _player;
 
     [ObservableProperty] private string _targetText = "";
     [ObservableProperty] private string _hint = "Например, 920587237";
@@ -26,6 +27,7 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
     [ObservableProperty] private LaunchPanel _panel = Empty;
     [ObservableProperty] private string _profileLabel = "Без изменений";
     public FlagPlan? SelectedPlan { get; private set; }
+    public bool Sent { get; private set; }
 
     public void SelectProfile(FlagPlan? plan, bool restored = false)
     {
@@ -45,6 +47,8 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
     [NotifyCanExecuteChangedFor(nameof(LaunchCommand))]
     [NotifyCanExecuteChangedFor(nameof(RefreshCommand))]
     private bool _launching;
+
+    public void SkipInitialCheck() => PlayerLabel = "Проверка отключена · F5";
 
     private bool CanLaunch() => !Launching;
     private bool CanRefresh() => !Checking && !Launching;
@@ -132,6 +136,7 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
             _ => "Ошибка проверки Player"
         };
         PlayerTooltip = player.Path ?? PlayerLabel;
+        OnPropertyChanged(nameof(Player));
     }
 
     [RelayCommand(CanExecute = nameof(CanRefresh))]
@@ -149,6 +154,7 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
     [RelayCommand(CanExecute = nameof(CanLaunch))]
     private async Task LaunchAsync()
     {
+        Sent = false;
         if (!LaunchTarget.TryParse(TargetText, out _, out _))
         {
             DescribeTarget(submitted: true);
@@ -165,6 +171,7 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
             switch (result.Outcome)
             {
                 case LaunchOutcome.Sent:
+                    Sent = true;
                     var applied = SelectedPlan;
                     SelectedPlan = null;
                     ProfileLabel = "Без изменений";

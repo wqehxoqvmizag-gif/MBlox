@@ -27,8 +27,10 @@ internal sealed partial class FlagEditorModel(LaunchService service, FastFlagSto
     [ObservableProperty] private string _summary = "Проверяем настройки Player…";
     [ObservableProperty] private string _destination = "ClientAppSettings.json";
 
-    public async Task InitializeAsync()
+    public async Task InitializeAsync(string? preferred = null)
     {
+        // Profile files and the current Player snapshot are independent reads.
+        var snapshot = ReadSnapshotAsync();
         try
         {
             var loaded = await Task.Run(() =>
@@ -47,8 +49,7 @@ internal sealed partial class FlagEditorModel(LaunchService service, FastFlagSto
 
         try
         {
-            var player = await service.CheckPlayerAsync();
-            _snapshot = await Task.Run(() => storage.Open(player));
+            _snapshot = await snapshot;
             Destination = _snapshot.Path;
             CanRestore = _snapshot.CanRestore;
         }
@@ -57,7 +58,7 @@ internal sealed partial class FlagEditorModel(LaunchService service, FastFlagSto
             _fileError = FlagErrors.Describe(ex) + " Можно запустить без изменений.";
         }
 
-        Selected = Profiles.FirstOrDefault(p => p.Name == initial?.Profile.Name) ?? Profiles[1];
+        Selected = Profiles.FirstOrDefault(p => p.Name == (preferred ?? initial?.Profile.Name)) ?? Profiles[1];
         if (initial != null)
         {
             Name = initial.Profile.Name;
@@ -65,6 +66,12 @@ internal sealed partial class FlagEditorModel(LaunchService service, FastFlagSto
         }
         Ready = true;
         UpdatePreview();
+    }
+
+    private async Task<SettingsSnapshot> ReadSnapshotAsync()
+    {
+        var player = await service.CheckPlayerAsync().ConfigureAwait(false);
+        return await Task.Run(() => storage.Open(player)).ConfigureAwait(false);
     }
 
     partial void OnSelectedChanged(FlagProfile? value)

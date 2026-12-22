@@ -3,15 +3,29 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- WPF owns DPI via the manifest. Forms is used only for NotifyIcon. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>MBlox</AssemblyName>
     <RootNamespace>MBlox.Desktop</RootNamespace>
+    <PublishDir>$(MSBuildProjectDirectory)\..\..\artifacts\MBlox-Hybrid\</PublishDir>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\MBlox.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Resource Include="Assets/*.png" />
+    <Resource Include="Assets/MBlox.svg" />
+    <EmbeddedResource Include="Resources/*.json" />
+    <Content Include="Portal\index.html;Portal\portal.css;Portal\portal.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\MBlox.Core\MBlox.Core.csproj" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
   </ItemGroup>
+  <Target Name="WritePackageManifest" AfterTargets="Publish" Condition="'$(MBPackageManifest)' != ''">
+    <WriteLinesToFile File="$(MBPackageManifest)" Lines="@(ResolvedFileToPublish->'%(RelativePath)')" Overwrite="true" Encoding="UTF-8" />
+  </Target>
 </Project>

@@ -1,0 +1,35 @@
+<Window x:Class="MBlox.Desktop.UI.PlaceDialog"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:ui="clr-namespace:MBlox.Desktop.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Width="470" SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+ Background="{StaticResource Canvas}" Foreground="{StaticResource Text}" FontSize="14">
+ <Window.Resources>
+  <Style TargetType="TextBox">
+   <Setter Property="Background" Value="{StaticResource Panel}"/><Setter Property="Foreground" Value="White"/>
+   <Setter Property="BorderBrush" Value="#495064"/><Setter Property="Padding" Value="9"/>
+   <Setter Property="Margin" Value="0,6,0,14"/>
+  </Style>
+ </Window.Resources>
+ <StackPanel Margin="24">
+  <TextBlock Text="{DynamicResource Text75}"/>
+  <TextBox Name="LabelInput" MaxLength="80"/>
+  <TextBlock Text="PlaceId  /  PlaceId:JobId"/>
+  <TextBox Name="Address" MaxLength="128"/>
+  <TextBlock Text="FastFlags"/>
+  <Button Name="Config" Click="SelectFlags" Style="{StaticResource Action}" Background="#252834" Margin="0,6,0,14"/>
+  <TextBlock Text="{DynamicResource Text76}"/>
+  <TextBox Name="Memo" MaxLength="500" Height="76" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+  <StackPanel Orientation="Horizontal">
+   <TextBlock Text="{DynamicResource Text77}" Margin="0,0,16,0"/>
+   <ListBox Name="Colors" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+    <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+    <ListBox.ItemTemplate><DataTemplate><Border Background="{Binding}" Width="38" Height="22" CornerRadius="4" Margin="2"/></DataTemplate></ListBox.ItemTemplate>
+   </ListBox>
+  </StackPanel>
+  <TextBlock Name="Error" Margin="0,10" Foreground="{StaticResource Alert}" TextWrapping="Wrap"/>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+   <Button Content="{DynamicResource Text78}" Style="{StaticResource Action}" IsCancel="True" Margin="0,0,12,0"/>
+   <Button Content="{DynamicResource Text79}" Style="{StaticResource Action}" Background="#7046D7" Foreground="White" Click="Save" IsDefault="True"/>
+  </StackPanel>
+ </StackPanel>
+</Window>

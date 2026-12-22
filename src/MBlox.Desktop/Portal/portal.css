@@ -1,0 +1,124 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--muted:#a7afbe;--violet:#b6a1ff;--surface:#1b1d27}
+body{margin:0;background:#101116;color:#edf0f5;font:15px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif;display:flex;height:100vh;gap:22px}
+main,aside,.people{scrollbar-width:thin;scrollbar-color:#414557 transparent}
+main{flex:1;min-width:0;overflow:auto;padding:0 6px 24px 2px}
+aside{width:clamp(180px,23%,246px);border-left:1px solid #282c36;padding-left:16px;overflow:auto}
+header,footer,.state,form{display:flex;align-items:center;gap:10px}
+header{margin:0 0 15px;min-height:40px}
+h2{font:650 26px/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.6px;margin:0 auto 0 0}
+aside h2{font-size:18px;letter-spacing:-.2px}
+strong,small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+small,.empty{color:var(--muted);font-size:13px}
+.empty{white-space:normal}
+button,input{font:inherit;color:inherit;border:0;background:none;min-width:0}
+button{cursor:pointer;padding:0;border-radius:12px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--violet);outline-offset:-2px}
+button:hover{color:var(--violet)}
+.soft,form{border-radius:24px;padding:8px 16px;background:#312849;color:#d4c7ff;font-size:14px;font-weight:600;white-space:nowrap}
+.soft:hover{background:#473965;color:white}
+.refresh{width:36px;font-size:23px}
+.state{justify-content:space-between;flex-wrap:wrap;padding:16px 0 22px;color:var(--muted);border-bottom:1px solid #292c38;margin-bottom:24px}
+.primary{background:var(--violet);color:#181229;padding:10px 18px;font-weight:650;border-radius:24px}
+.people{display:flex;overflow:auto;gap:15px;margin-bottom:24px;padding-bottom:15px}
+.person{flex:0 0 105px;min-width:0;text-align:center}
+.person strong{font-weight:600;font-size:14px}
+.art,.portrait{position:relative;display:grid;place-items:center;background:var(--surface);color:var(--violet);font-size:26px;margin:0 auto 9px}
+.person .art{width:70px;height:70px;border-radius:50%}
+.online:after{content:"";position:absolute;bottom:0;right:2px;background:#76d6b2;border:3px solid #101116;border-radius:50%;width:13px;height:13px}
+img,canvas{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--width)),1fr));gap:22px 16px}
+article,.item{min-width:0}
+.launch,.visit,.item{width:100%;text-align:left}
+.launch strong{margin:9px 0 2px;font-size:17px;font-weight:620}
+.cover{position:relative;border-radius:var(--radius);overflow:hidden;aspect-ratio:16/9}
+.play{position:absolute;bottom:10px;right:10px;display:grid;place-items:center;background:#101116dc;color:white;border-radius:50%;width:36px;height:36px;font-size:15px;padding-left:2px}
+.launch:hover .play{background:white;color:#101116}
+p{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:5px 0 0;color:#d2d6e0}
+footer{gap:4px;color:var(--muted);font-size:13px;margin-top:3px}
+footer small{margin-right:auto}
+footer button{padding:5px;flex-shrink:0}
+.star{color:var(--violet);font-size:17px;padding-left:0}
+.menu{border:1px solid #393e50;background:#222531;border-radius:14px;padding:6px;margin:0;width:160px}
+.menu button{display:block;text-align:left;width:100%;padding:8px}
+.menu button:hover,.visit:hover{background:#252834}
+.visit{padding:10px 6px;margin-bottom:4px}
+.visit strong{font-weight:550;margin-bottom:4px}
+form{padding:4px 4px 4px 14px;background:var(--surface);margin-bottom:20px}
+input{flex:1;padding:6px;font-weight:400}
+.goods{--width:142px}
+.item .art{aspect-ratio:1;border-radius:var(--radius)}
+.avatar-view{display:grid;grid-template-columns:minmax(230px,36%) 1fr;gap:26px;align-items:start}
+.portrait{position:sticky;top:8px;width:100%;aspect-ratio:1;font-size:15px;text-align:center;border-radius:22px;background:#1a1c26}
+.portrait img{position:absolute;inset:0;object-fit:contain}
+.wardrobe{min-width:0}
+.wardrobe h3{margin:0 0 16px;font-weight:600}
+.wardrobe .goods{--width:128px}
+@media(max-width:700px){.avatar-view{grid-template-columns:1fr}.portrait{position:relative;max-width:260px;top:0}}
+@media(max-width:680px){body{gap:10px}aside{width:164px;padding-left:8px}.tiles{gap:14px}.state{font-size:14px}}
+
+
+.game-art{position:absolute;inset:0}
+.game-icon{position:relative;display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:10px;background:#282536;color:var(--violet);overflow:hidden}
+.visit{display:flex;align-items:center;gap:9px}
+.caption{min-width:0}
+.caption small{font-size:12px}
+.caption strong{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25;overflow-wrap:anywhere}
+.bind{font-size:13px;color:var(--muted);max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:5px 0;text-align:left;border-radius:4px}
+.presets{margin:24px 0 14px;font-size:20px}
+@media(max-width:760px){.game-icon{flex-basis:34px;height:34px}.visit{padding:9px 0;gap:7px}.caption small{white-space:normal}}
+
+.spacer{height:var(--saved-height,auto);min-height:var(--caption)}
+.spacer.with-cover:before{content:"";display:block;aspect-ratio:16/9;margin-bottom:var(--caption)}
+.cover{background:color-mix(in srgb,var(--ink) 18%,#161820)}
+.soft{color:var(--violet);background:color-mix(in srgb,var(--violet) 16%,#151420)}
+@media(prefers-reduced-motion:no-preference){
+ button,.play,.art{transition:background-color .15s,color .15s}
+ .cover img,.item img{transition:transform .19s ease-out}
+ .launch:hover img,.item:hover img{transform:scale(1.035)}
+ .launch,.item{animation:appear .16s ease-out}
+ @keyframes appear{from{opacity:.45}to{opacity:1}}
+}
+
+.state .soft:disabled {opacity:.65;cursor:default}
+
+/* Player lookup and public servers */
+.player-search{background:var(--surface);padding:7px 13px;gap:6px;max-width:100%}
+.player-search input{width:clamp(100px,17vw,195px);color:#edf0f5;font-weight:400}
+.player-search button,.presence,.copy-link{color:var(--violet)}
+header:has(.player-search){flex-wrap:wrap}
+.person:hover .art{box-shadow:0 0 0 2px var(--violet)}
+.person{padding-top:3px}
+.server-link{display:flex;align-items:center;gap:7px;margin:7px 0 1px;padding:5px 11px;border-radius:20px;
+  color:var(--violet);background:color-mix(in srgb,var(--violet) 13%,#151420);font-size:13px;font-weight:650}
+.server-link:before{content:"";width:14px;height:5px;border-radius:2px;margin-bottom:7px;
+  background:radial-gradient(circle at 3px 50%,#171324 1px,transparent 1.4px),currentColor;
+  box-shadow:0 7px 0 currentColor}
+.server-link:hover{background:var(--violet);color:#171324}
+.friend-wrap{position:relative;flex:0 0 106px;min-width:0}
+.friend-wrap .person{width:100%}
+.pin{position:absolute;right:2px;top:0;width:27px;height:27px;border-radius:50%;background:#21232e;color:#c3c6d6;font-size:18px}
+.pin[aria-pressed=true],.pin:hover{color:var(--violet);background:#322b49}
+.group-title{color:var(--muted);font-weight:550;font-size:14px;margin:0 0 10px}
+.detail{width:min(590px,94vw);max-height:92vh;padding:22px;border:none;border-radius:22px;
+  color:inherit;background:#1a1c26;box-shadow:0 16px 70px #0007;overflow:auto}
+.detail[open]{display:flex;flex-direction:column;gap:14px}
+.detail::backdrop{background:#07080dc2}
+.detail header{margin:0}
+.detail h2{font-size:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.detail .refresh{flex-shrink:0}
+.actions,.bio,.instance{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.detail .bind{width:auto;margin:0;max-width:100%}
+.bio .art{width:94px;height:94px;border-radius:50%;margin:0}
+.bio>div:last-child{min-width:0;flex:1}
+.bio strong{font-size:19px}
+.presence{margin-top:5px;overflow-wrap:anywhere}
+.instances{overflow:auto;scrollbar-width:thin;scrollbar-color:#414557 transparent}
+.instance{border-top:1px solid #2e303d;padding:11px 6px}
+.instance>div{margin-right:auto;min-width:112px}
+.detail .primary,.copy-link,.notice{font-size:13px}
+.detail .primary{padding:8px 14px}
+.detail .primary:hover{color:#181229;background:#d7caff}
+.detail button:disabled{opacity:.42;cursor:default}
+.notice{color:var(--muted)}
+@media(max-width:480px){.instance{gap:7px}.detail{padding:14px}.copy-link{font-size:12px}}

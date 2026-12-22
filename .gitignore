@@ -42,6 +42,8 @@ _ReSharper*/
 coverage*.xml
 *.dotCover
 *.log
+*.log.*
+[Ll]ogs/
 *.dmp
 
 # Distribution packages and temporary files
@@ -60,3 +62,44 @@ coverage*.xml
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local MBlox and WebView2 data. Keep src/MBlox.Desktop/Portal tracked.
+/Portal/
+launcher.json
+GameCache/
+GameFlags/
+Profiles/
+Backups/
+Sessions/
+WebPortal/
+WebView2/
+*.WebView2/
+EBWebView/
+User Data/
+
+# Local repository reports
+/MBlox-inventory.csv
+/MBlox-audit.md
+
+# Generated release and local work files
+/installer/MB-files.iss
+/MB-Setup-*.exe
+*.bundle
+*.patch
+*.orig
+*.rej
+*.old
+*.cache
+.cache/
+[Cc]ache/
+[Tt]emp/
+AssetBackups/
+*.tgz
+*.tar.xz
+*.tar.bz2
+*.tar.zst
+*.key
+*.pem
+*.p12
+/AGENTS.md
+/AGENTS.md.txt

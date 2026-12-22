@@ -1,262 +1,516 @@
 <Window x:Class="MBlox.Desktop.UI.LaunchWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="MBlox — Быстрый запуск" Language="ru-RU"
-        Width="824" Height="502" MinWidth="690" MinHeight="480"
-        WindowStartupLocation="CenterScreen" Background="{StaticResource Canvas}"
-        Foreground="{StaticResource Text}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
-        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
-        Loaded="OnLoaded" PreviewKeyDown="OnPreviewKeyDown">
-    <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="50" GlassFrameThickness="0" CornerRadius="0"
-                      ResizeBorderThickness="6" UseAeroCaptionButtons="False"/>
-    </WindowChrome.WindowChrome>
-    <Border BorderBrush="{StaticResource Line}" BorderThickness="1" x:Name="Frame">
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="52"/>
-                <RowDefinition/>
-                <RowDefinition Height="54"/>
-            </Grid.RowDefinitions>
-
-            <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
-                <Grid Margin="24,0,8,0">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Path Data="M0 16 V0 H5 L11 8 L17 0 H22 V16 H17 V7 L11 15 L5 7 V16 Z"
-                              Fill="{StaticResource Accent}" VerticalAlignment="Center"/>
-                        <TextBlock Text="MBlox" FontSize="17" FontWeight="SemiBold" Margin="10,0,0,1"/>
-                    </StackPanel>
-                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource Caption}" Click="Minimize" AutomationProperties.Name="Свернуть">
-                            <Path Data="M0,5 H11" StrokeThickness="1" Style="{StaticResource Symbol}"/>
-                        </Button>
-                        <Button Style="{StaticResource Caption}" Click="ToggleSize" AutomationProperties.Name="Размер окна">
-                            <Path x:Name="SizeIcon" Data="M0,0 H10 V10 H0 Z" StrokeThickness="1" Style="{StaticResource Symbol}"/>
-                        </Button>
-                        <Button Style="{StaticResource Caption}" Click="CloseWindow" AutomationProperties.Name="Закрыть">
-                            <Path Data="M0,0 L10,10 M0,10 L10,0" StrokeThickness="1.25" Style="{StaticResource Symbol}"/>
-                        </Button>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Grid Grid.Row="1" Margin="36,12" MaxWidth="900" VerticalAlignment="Center">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <StackPanel Margin="0,0,0,24">
-                    <Grid>
-                        <TextBlock Text="Быстрый запуск" FontWeight="SemiBold" FontSize="27"/>
-                        <Button HorizontalAlignment="Right" Click="OpenFlags" ToolTip="Профили и восстановление (Ctrl+P)"
-                                AutomationProperties.Name="Настроить FastFlags" AutomationProperties.AutomationId="FastFlags"
-                                Background="{StaticResource Panel}" Padding="12,7">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource Action}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Launching}" Value="True">
-                                            <Setter Property="IsEnabled" Value="False"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="FastFlags" Foreground="{StaticResource Text}" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding ProfileLabel}" MaxWidth="170" TextTrimming="CharacterEllipsis"
-                                           Foreground="{StaticResource Accent}" Margin="12,0"/>
-                                <Path Style="{StaticResource Symbol}" Data="M0,0 L4,4 L0,8"/>
-                            </StackPanel>
-                        </Button>
-                    </Grid>
-                    <TextBlock Text="Введите PlaceId игры или добавьте JobId для входа на конкретный сервер."
-                               Foreground="{StaticResource Subtle}" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                </StackPanel>
-                <Grid Grid.Row="1" Height="52">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition/>
-                        <ColumnDefinition Width="12"/>
-                        <ColumnDefinition Width="172"/>
-                    </Grid.ColumnDefinitions>
-                    <Border Background="{StaticResource Panel}" BorderThickness="1" CornerRadius="6">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="BorderBrush" Value="#424958"/>
-                                <Style.Triggers>
-                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                        <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
-                                    </Trigger>
-                                    <DataTrigger Binding="{Binding InputError}" Value="True">
-                                        <Setter Property="BorderBrush" Value="{StaticResource Alert}"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <Grid Margin="16,0,8,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Path Data="M6,0 L3,16 M13,0 L10,16 M1,5 H16 M0,11 H15"
-                                  Stroke="{StaticResource Subtle}" StrokeThickness="1.6" VerticalAlignment="Center"/>
-                            <Grid Grid.Column="1" Margin="10,0,6,0">
-                                <TextBox x:Name="TargetInput" AutomationProperties.Name="PlaceId или PlaceId:JobId"
-                                         AutomationProperties.AutomationId="TargetInput"
-                                         Text="{Binding TargetText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         IsReadOnly="{Binding Launching}" MaxLength="128"
-                                         FontFamily="Cascadia Mono, Consolas" FontSize="16"
-                                         Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}"
-                                         CaretBrush="{StaticResource Accent}" SelectionBrush="#7765AB" SelectionOpacity=".75"
-                                         FocusVisualStyle="{x:Null}" VerticalContentAlignment="Center"
-                                         Padding="2,0" DataObject.Pasting="OnPasting">
-                                    <TextBox.Template>
-                                        <ControlTemplate TargetType="TextBox">
-                                            <Border Background="Transparent">
-                                                <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
-                                                              VerticalAlignment="Center" HorizontalScrollBarVisibility="Hidden"/>
-                                            </Border>
-                                        </ControlTemplate>
-                                    </TextBox.Template>
-                                </TextBox>
-                                <TextBlock Text="PlaceId или PlaceId:JobId" IsHitTestVisible="False"
-                                           VerticalAlignment="Center" Margin="4,0" Foreground="{StaticResource Subtle}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding TargetText}" Value="">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
-                            <Button Grid.Column="2" Style="{StaticResource Action}" Click="PasteTarget"
-                                    ToolTip="Вставить из буфера обмена (Ctrl+V)" AutomationProperties.Name="Вставить">
-                                <Path Style="{StaticResource Symbol}" Data="M5,3 H2 V17 H15 V3 H12 M6,1 H11 V5 H6 Z M6,9 H11 M6,12 H10"/>
-                            </Button>
-                        </Grid>
-                    </Border>
-                    <Button Grid.Column="2" Style="{StaticResource LaunchButton}" Command="{Binding LaunchCommand}"
-                            AutomationProperties.Name="Запустить" AutomationProperties.AutomationId="Launch"
-                            IsDefault="True" ToolTip="Запустить игру (Enter)">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M0,0 L11,7 L0,14 Z" Fill="#181426" VerticalAlignment="Center"/>
-                            <TextBlock Margin="10,0,14,1" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Text" Value="Запустить"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Launching}" Value="True">
-                                                <Setter Property="Text" Value="Запуск…"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <Path Style="{StaticResource Symbol}" Stroke="#50446C" Data="M14,0 V8 H1 M5,4 L1,8 L5,12"/>
-                        </StackPanel>
-                    </Button>
-                </Grid>
-                <TextBlock Grid.Row="2" Text="{Binding Hint}" FontSize="13" Margin="1,8,0,0" TextWrapping="Wrap"
-                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="InputHint">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding InputError}" Value="True">
-                                    <Setter Property="Foreground" Value="{StaticResource Alert}"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-
-                <Border Grid.Row="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
-                        BorderThickness="1" CornerRadius="7" Padding="22,20" Margin="0,26,0,0">
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <ContentControl Style="{StaticResource Step}" Tag="1" Content="Цель"
-                                            DataContext="{Binding Panel.Target}"/>
-                            <Rectangle Grid.Column="1" Height="1" Fill="#3A414E" Margin="18,0"/>
-                            <ContentControl Grid.Column="2" Style="{StaticResource Step}" Tag="2" Content="Roblox Player"
-                                            DataContext="{Binding Panel.Player}"/>
-                            <Rectangle Grid.Column="3" Height="1" Fill="#3A414E" Margin="18,0"/>
-                            <ContentControl Grid.Column="4" Style="{StaticResource Step}" Tag="3" Content="Запуск"
-                                            DataContext="{Binding Panel.Launch}"/>
-                        </Grid>
-                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,18,0,0" Padding="0,14,0,0">
-                            <DockPanel MinHeight="60">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Foreground="{StaticResource Accent}"
-                                        Background="#292636" Click="DownloadPlayer" Margin="14,0,0,0" Padding="12,8"
-                                        VerticalAlignment="Center" Visibility="{Binding Panel.OfferInstall, Converter={StaticResource VisibleWhen}}"
-                                        AutomationProperties.Name="Открыть страницу загрузки Roblox">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="Скачать Player" FontWeight="SemiBold"/>
-                                        <Path Style="{StaticResource Symbol}" Data="M1,10 L10,1 M2,1 H10 V9" Margin="8,0,0,0"/>
-                                    </StackPanel>
-                                </Button>
-                                <StackPanel>
-                                    <TextBlock FontWeight="SemiBold" FontSize="16" Text="{Binding Panel.Heading}"
-                                               TextWrapping="Wrap" AutomationProperties.AutomationId="Status"
-                                               AutomationProperties.LiveSetting="Polite"/>
-                                    <TextBlock Text="{Binding Panel.Detail}" Foreground="{StaticResource Subtle}"
-                                               TextWrapping="Wrap" Margin="0,4,0,0" FontSize="13"/>
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-                    </StackPanel>
-                </Border>
-            </Grid>
-
-            <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="24,0"
-                    TextElement.FontSize="12" TextElement.Foreground="{StaticResource Subtle}">
-                <DockPanel VerticalAlignment="Center">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Style="{StaticResource Keycap}"><TextBlock Text="Ctrl+L"/></Border>
-                        <TextBlock Text="К вводу" VerticalAlignment="Center"/>
-                        <Border Style="{StaticResource Keycap}"><TextBlock Text="Esc"/></Border>
-                        <TextBlock Text="Очистить" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Margin="0,0,9,0">
-                        <Ellipse.Style>
-                            <Style TargetType="Ellipse">
-                                <Setter Property="Fill" Value="#E3B375"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding PlayerReady}" Value="True">
-                                        <Setter Property="Fill" Value="{StaticResource Good}"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Checking}" Value="True">
-                                        <Setter Property="Fill" Value="{StaticResource Subtle}"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Ellipse.Style>
-                    </Ellipse>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding PlayerLabel}" VerticalAlignment="Center" MaxWidth="310"
-                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding PlayerTooltip}" AutomationProperties.AutomationId="Player"/>
-                        <Button Grid.Column="1" Command="{Binding RefreshCommand}" Style="{StaticResource Action}" Margin="6,0,0,0"
-                                ToolTip="Проверить установку (F5)" AutomationProperties.Name="Повторить проверку">
-                            <Path Style="{StaticResource Symbol}" Data="M13,5 A6,6 0 1 0 13,10 M13,1 V5 H9"/>
-                        </Button>
-                    </Grid>
-                </DockPanel>
-            </Border>
-        </Grid>
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:ui="clr-namespace:MBlox.Desktop.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="M|B" Width="1190" Height="754" MinWidth="1000" MinHeight="570"
+ WindowStartupLocation="CenterScreen" Background="#101116" Foreground="{StaticResource Text}"
+ FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Loaded="OnLoaded" PreviewKeyDown="OnPreviewKeyDown">
+ <Window.Resources>
+  <BooleanToVisibilityConverter x:Key="Visible"/>
+  <Style TargetType="ScrollBar">
+   <Setter Property="Width" Value="9"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ScrollBar">
+      <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+       <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/></Track.DecreaseRepeatButton>
+       <Track.Thumb><Thumb><Thumb.Template>
+        <ControlTemplate TargetType="Thumb"><Border Background="#505469" CornerRadius="3" Margin="2,0"/></ControlTemplate>
+       </Thumb.Template></Thumb></Track.Thumb>
+       <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/></Track.IncreaseRepeatButton>
+      </Track>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="Button" BasedOn="{StaticResource Action}">
+   <Setter Property="Background" Value="#252834"/><Setter Property="Foreground" Value="{StaticResource Text}"/>
+   <Setter Property="Padding" Value="12,7"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border Name="Pill" CornerRadius="24" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
+     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
     </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#473965"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".7"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="#7046D7"/><Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="Nav" TargetType="Button" BasedOn="{StaticResource Action}">
+   <Setter Property="Margin" Value="0,3"/><Setter Property="Padding" Value="6,13"/>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Background" Value="#12141C"/><Setter Property="Foreground" Value="White"/>
+   <Setter Property="CaretBrush" Value="White"/><Setter Property="BorderBrush" Value="#414758"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="10,7"/>
+  </Style>
+  <Style TargetType="CheckBox"><Setter Property="Foreground" Value="White"/><Setter Property="Margin" Value="0,8"/></Style>
+  <Style x:Key="Muted" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Subtle}"/><Setter Property="FontSize" Value="13"/></Style>
+  <Style x:Key="Section" TargetType="Border">
+   <Setter Property="BorderBrush" Value="#2C303B"/><Setter Property="BorderThickness" Value="0,0,0,1"/>
+   <Setter Property="Padding" Value="0,7"/><Setter Property="Margin" Value="0,0,0,2"/>
+  </Style>
+  <Style x:Key="Segment" TargetType="RadioButton">
+   <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Border Name="Tab" Padding="12,7" CornerRadius="9" Background="Transparent">
+     <ContentPresenter VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="Background" Value="#252834"/></Trigger>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Tab" Property="Background" Value="#2B2C3B"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tab" Property="Background" Value="#40384D"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Switch" TargetType="CheckBox">
+   <Setter Property="Foreground" Value="{StaticResource Text}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <Border BorderBrush="#2C303B" BorderThickness="0,0,0,1" Background="Transparent" Height="34">
+     <DockPanel>
+      <Border Name="Track" DockPanel.Dock="Right" Width="34" Height="19" CornerRadius="10" Background="#464B59">
+       <Ellipse Name="Dot" Width="13" Height="13" Fill="White" HorizontalAlignment="Left" Margin="3,0"/>
+      </Border>
+      <ContentPresenter VerticalAlignment="Center"/>
+     </DockPanel>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Dot" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="Dot" Property="Fill" Value="#12141C"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <Grid>
+ <DockPanel x:Name="Shell">
+  <Border Width="186" Background="#161820" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" Padding="14,0">
+   <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="10,24,0,32">
+     <Image Source="{DynamicResource BrandIcon}" Width="34" Height="34"/>
+     <TextBlock Text="M|B" Margin="10,0" FontSize="23" FontWeight="Bold"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,18">
+     <Button AutomationProperties.Name="FastFlags" Tag="4" Click="Navigate" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Width="29" Text="&#xE7C1;" VerticalAlignment="Center"/><TextBlock Width="105" Text="FastFlags"/></StackPanel></Button>
+     <Border Margin="8,10,8,0" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+      <StackPanel>
+       <TextBlock Text="{DynamicResource Credits}" FontSize="11" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"/>
+       <TextBlock Text="{DynamicResource Contributors}" Margin="0,5,0,0" FontSize="12" LineHeight="17" Foreground="{StaticResource Subtle}" TextWrapping="Wrap"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+    <StackPanel Name="NavBar">
+     <Button AutomationProperties.Name="{DynamicResource Text12}" Tag="0" Click="Navigate" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Width="29" Text="&#xE80F;" VerticalAlignment="Center"/><TextBlock Width="105" Text="{DynamicResource Text12}"/></StackPanel></Button>
+<Button AutomationProperties.Name="{DynamicResource Text13}" Tag="1" Click="Navigate" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Width="29" Text="&#xE734;" VerticalAlignment="Center"/><TextBlock Width="105" Text="{DynamicResource Text13}"/></StackPanel></Button>
+<Button AutomationProperties.Name="{DynamicResource Text14}" Tag="2" Click="Navigate" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Width="29" Text="&#xE77B;" VerticalAlignment="Center"/><TextBlock Width="105" Text="{DynamicResource Text14}"/></StackPanel></Button>
+<Button AutomationProperties.Name="{DynamicResource ToolsTitle}" Tag="6" Click="Navigate" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Width="29" Text="&#xE90F;" VerticalAlignment="Center"/><TextBlock Width="105" Text="{DynamicResource ToolsTitle}"/></StackPanel></Button>
+<Button AutomationProperties.Name="{DynamicResource Text16}" Name="SettingsButton" Tag="5" Click="Navigate" Style="{StaticResource Nav}"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Width="29" Text="&#xE713;" VerticalAlignment="Center"/><TextBlock Width="105" Text="{DynamicResource Text16}"/></StackPanel></Button>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+  <DockPanel Margin="26,0,26,18">
+   <DockPanel DockPanel.Dock="Top" Height="44" Margin="0,18,0,20">
+    <Button DockPanel.Dock="Right" Click="ProfilesMenu" Padding="12,3" Margin="8,0,0,0" ToolTip="{DynamicResource Text17}">
+     <DockPanel Width="124">
+      <TextBlock DockPanel.Dock="Right" Text="  ▾" VerticalAlignment="Center"/>
+      <StackPanel>
+       <TextBlock Text="{Binding Profile.Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="13" LineHeight="15"/>
+       <TextBlock Name="AccountStatus" Text="{DynamicResource Text18}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Subtle}" FontSize="11" LineHeight="13"/>
+      </StackPanel>
+     </DockPanel>
+    </Button>
+    <DockPanel Name="Header" DataContext="{Binding Model, RelativeSource={RelativeSource AncestorType=Window}}">
+     <TextBlock Name="LimitStatus" DockPanel.Dock="Right" Visibility="Collapsed" Foreground="#FFB77D"
+       FontSize="12" MaxWidth="158" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6,0"/>
+      <Button Name="ProtocolButton" DockPanel.Dock="Right" Background="Transparent" Click="Protocol" ToolTip="{Binding PlayerLabel, Converter={x:Static ui:Words.Converter}}">
+      <TextBlock Text="●  roblox://" FontSize="13">
+       <TextBlock.Style><Style TargetType="TextBlock">
+        <Setter Property="Foreground" Value="#FFB77D"/>
+        <Style.Triggers><DataTrigger Binding="{Binding PlayerReady}" Value="True"><Setter Property="Foreground" Value="{StaticResource Good}"/></DataTrigger></Style.Triggers>
+       </Style></TextBlock.Style>
+      </TextBlock>
+     </Button>
+     <Button Name="IdButton" DockPanel.Dock="Right" Content="{DynamicResource Text19}" Click="OpenId" Margin="8,0,0,0"/>
+     <Button DockPanel.Dock="Right" Background="Transparent" Click="FlagsMenu" ToolTip="{DynamicResource Text20}">
+      <TextBlock MaxWidth="125" TextTrimming="CharacterEllipsis" Text="{Binding ProfileLabel,Converter={x:Static ui:Words.Converter},StringFormat={}{0}  ▾}"/>
+     </Button>
+     <Border Background="#20232E" CornerRadius="22" Padding="16,0,12,0">
+      <DockPanel>
+       <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+       <TextBlock DockPanel.Dock="Right" Text="Ctrl L" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+       <Popup Name="Manual" PlacementTarget="{Binding ElementName=IdButton}" Placement="Bottom" StaysOpen="False" VerticalOffset="8" AllowsTransparency="True" PopupAnimation="Fade">
+        <Border Background="#242633" CornerRadius="16" Padding="12" Width="502">
+         <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{DynamicResource Text21}" Click="Launch"/>
+          <Button DockPanel.Dock="Right" Content="{DynamicResource Servers}" Click="BrowseServers" Background="Transparent"/>
+         <Button DockPanel.Dock="Left" Background="Transparent" Content="&#xE77F;" FontFamily="Segoe MDL2 Assets" Click="PasteTarget" ToolTip="{DynamicResource Text22}"/>
+          <Grid>
+           <TextBox Name="TargetInput" AutomationProperties.Name="{DynamicResource Text23}" Text="{Binding TargetText,UpdateSourceTrigger=PropertyChanged}" DataObject.Pasting="OnPasting" MaxLength="128" ToolTip="{Binding Hint, Converter={x:Static ui:Words.Converter}}" KeyDown="IdKey"/>
+           <TextBlock Text="PlaceId  /  PlaceId:JobId" Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="#939AB0">
+            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=TargetInput}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+           </TextBlock>
+          </Grid>
+         </DockPanel>
+        </Border>
+       </Popup>
+       <Popup Name="Matches" PlacementTarget="{Binding ElementName=Search}" Placement="Bottom" HorizontalOffset="-26" VerticalOffset="6" StaysOpen="True" AllowsTransparency="True" PopupAnimation="Fade">
+        <Border Width="420" Background="#212331" Padding="10" CornerRadius="16">
+         <StackPanel>
+          <TextBlock Text="{DynamicResource Text24}" Margin="12,6" Style="{StaticResource Muted}"/>
+          <ListBox Name="Results" Background="Transparent" BorderThickness="0" Foreground="White" MaxHeight="328" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling">
+           <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border Name="Surface" CornerRadius="12"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="Surface" Property="Background" Value="#39324D"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+           <ListBox.ItemTemplate><DataTemplate>
+            <Button Background="Transparent" Click="PlayResult" Padding="8,5"><DockPanel Width="365">
+              <Border Width="39" Height="39" CornerRadius="10" Background="#35394B"><Grid><TextBlock Text="▶" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image Source="{Binding Image}"/></Grid></Border>
+              <TextBlock DockPanel.Dock="Right" Text="↵" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Game.Name}" Margin="12,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            </DockPanel></Button>
+           </DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Name="NoResult" Text="{DynamicResource Text25}" Margin="12" Foreground="White"/>
+         </StackPanel>
+        </Border>
+       </Popup>
+       <Grid>
+        <TextBox Name="Search" AutomationProperties.Name="{DynamicResource Text26}" Background="Transparent" BorderThickness="0" MaxLength="100" TextChanged="FindGames" GotKeyboardFocus="FindGames" PreviewKeyDown="SearchKey"/>
+        <TextBlock Text="{DynamicResource Text26}" Margin="12,0" VerticalAlignment="Center" Foreground="#A5AEC4" IsHitTestVisible="False">
+         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Search}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+        </TextBlock>
+       </Grid>
+      </DockPanel>
+     </Border>
+    </DockPanel>
+   </DockPanel>
+   <Border Name="Status" DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="0,13,0,0" DataContext="{Binding Model, RelativeSource={RelativeSource AncestorType=Window}}">
+    <DockPanel>
+     <Button DockPanel.Dock="Right" Content="{DynamicResource Text27}" Visibility="{Binding Panel.OfferInstall, Converter={StaticResource Visible}}" Click="DownloadPlayer"/>
+     <StackPanel>
+      <TextBlock Text="{Binding Panel.Heading, Converter={x:Static ui:Words.Converter}}" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+      <TextBlock Text="{Binding Panel.Detail, Converter={x:Static ui:Words.Converter}}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+     </StackPanel>
+    </DockPanel>
+   </Border>
+   <Grid>
+    <TextBlock Name="Fallback" Text="{DynamicResource Text28}" TextWrapping="Wrap" Foreground="{StaticResource Subtle}"/>
+    <Grid Name="BrowserHost"/>
+    <DockPanel Name="AvatarPanel" Visibility="Collapsed" Background="#101116">
+     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+      <Button DockPanel.Dock="Right" Content="{DynamicResource Text31}" Click="ShowOutfit" ToolTip="{DynamicResource Text32}"/>
+      <Button DockPanel.Dock="Right" Content="↻" FontSize="18" Background="Transparent" Margin="0,0,6,0"
+              ToolTip="{DynamicResource Text33}" AutomationProperties.Name="{DynamicResource Text33}" Click="ReloadWardrobe"/>
+      <TextBlock DockPanel.Dock="Left" Text="{DynamicResource Text14}" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,18,0"/>
+      <TextBlock Name="AvatarMessage" VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource Muted}"/>
+     </DockPanel>
+     <Grid Name="AvatarHost" ClipToBounds="True"/>
+    </DockPanel>
+    <ScrollViewer Name="PageScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+     <StackPanel MaxWidth="830" HorizontalAlignment="Stretch">
+      <StackPanel Name="SettingsTabs" Orientation="Horizontal" Margin="0,0,0,12">
+       <TextBlock Text="{DynamicResource Text16}" FontSize="23" FontWeight="SemiBold" Margin="0,0,22,0"/>
+<RadioButton IsChecked="True" Name="GeneralTab" Style="{StaticResource Segment}" Content="{DynamicResource GeneralTitle}" Click="SettingsClick" Tag=""/>
+        <RadioButton Name="DiscordTab" Style="{StaticResource Segment}" Content="Discord RPC" Click="SettingsClick" Tag=""/>
+        <RadioButton Name="ProfilesTab" Style="{StaticResource Segment}" Content="{DynamicResource Text3}" Click="SettingsClick" Tag=""/>
+      </StackPanel>
+      <StackPanel Name="GeneralPanel">
+       <Border Style="{StaticResource Section}"><DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><RadioButton Name="Russian" Style="{StaticResource Segment}" Content="{DynamicResource Text35}" Click="ChangeLanguage" Tag="ru"/>
+        <RadioButton Name="English" Style="{StaticResource Segment}" Content="English" Click="ChangeLanguage" Tag="en"/></StackPanel>
+        <TextBlock Text="{DynamicResource LanguageLabel}" VerticalAlignment="Center"/>
+       </DockPanel></Border>
+       <Border Style="{StaticResource Section}"><DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Content="●" FontSize="19" Foreground="#B6A1FF" Tag="#B6A1FF" Click="ChangeAccent" ToolTip="{DynamicResource Text37}"/><Button Content="●" FontSize="19" Foreground="#72DFCF" Tag="#72DFCF" Margin="6,0" Click="ChangeAccent" ToolTip="{DynamicResource Text38}"/><Button Content="●" FontSize="19" Foreground="#91C6FF" Tag="#91C6FF" Click="ChangeAccent" ToolTip="{DynamicResource Text39}"/></StackPanel>
+        <TextBlock Text="{DynamicResource Text36}" VerticalAlignment="Center"/>
+       </DockPanel></Border>
+       <Border Style="{StaticResource Section}"><DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><RadioButton Name="Stay" Style="{StaticResource Segment}" Content="{DynamicResource StayShort}" Click="Behavior" Tag="0"/>
+        <RadioButton Name="Minimize" Style="{StaticResource Segment}" Content="{DynamicResource Text42}" Click="Behavior" Tag="1"/>
+        <RadioButton Name="TrayMode" Style="{StaticResource Segment}" Content="{DynamicResource TrayShort}" Click="Behavior" Tag="3"/>
+        <RadioButton Name="ExitApp" Style="{StaticResource Segment}" Content="{DynamicResource PanelClose}" Click="Behavior" Tag="2"/></StackPanel>
+        <TextBlock Text="{DynamicResource Text40}" VerticalAlignment="Center"/>
+       </DockPanel></Border>
+       <CheckBox Style="{StaticResource Switch}" Name="Probe" Content="{DynamicResource Text44}" Click="ChangeProbe"/>
+       <Border Style="{StaticResource Section}"><DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Content="{DynamicResource Text45}" Click="ClearCache" Tag="art"/></StackPanel>
+        <TextBlock Text="{DynamicResource Text68}" VerticalAlignment="Center"/>
+       </DockPanel></Border>
+
+      </StackPanel>
+      <Grid Name="RpcPanel" Visibility="Collapsed">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="256"/></Grid.ColumnDefinitions>
+       <StackPanel>
+       <CheckBox Style="{StaticResource Switch}" Name="RpcEnabled" Content="{DynamicResource EnableRpc}" Click="RpcChanged"/>
+        <DockPanel Margin="0,8">
+         <Button DockPanel.Dock="Right" Content="{DynamicResource UseDefault}" Click="DefaultDiscord" Padding="8,5"/>
+         <TextBlock Text="Application ID" VerticalAlignment="Center"/>
+         <TextBox Name="DiscordId" MaxLength="20" FontSize="13" Margin="8,0" MinWidth="155" Padding="6,5" AutomationProperties.Name="Discord Application ID" TextChanged="PreviewChanged"/>
+        </DockPanel>
+       <CheckBox Style="{StaticResource Switch}" Name="RpcJoin" Content="{DynamicResource ShowJoin}" Click="RpcChanged"/>
+       <CheckBox Style="{StaticResource Switch}" Name="RpcNick" Content="{DynamicResource ShowNick}" Click="RpcChanged"/>
+       <CheckBox Style="{StaticResource Switch}" Name="RpcAvatar" Content="{DynamicResource ShowAvatar}" Click="RpcChanged"/>
+       <CheckBox Style="{StaticResource Switch}" Name="RpcCover" Content="{DynamicResource ShowCover}" Click="RpcChanged"/>
+       <CheckBox Style="{StaticResource Switch}" Name="RpcTimer" Content="{DynamicResource ShowTimer}" Click="RpcChanged"/>
+       <CheckBox Style="{StaticResource Switch}" Name="RpcServer" Content="{DynamicResource ShowServer}" Click="RpcChanged"/>
+
+        <DockPanel Margin="0,10,0,0">
+         <Button DockPanel.Dock="Right" Content="{DynamicResource Text79}" Click="SaveDiscord" Style="{StaticResource Primary}"/>
+         <TextBlock Name="DiscordHint" Text="{DynamicResource SaveRpc}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Center"/>
+        </DockPanel>
+       </StackPanel>
+       <StackPanel Grid.Column="2">
+        <TextBlock Text="{DynamicResource PreviewTitle}" Style="{StaticResource Muted}" Margin="0,8,0,12"/>
+        <Border Background="#1E202A" Padding="16" CornerRadius="14">
+         <StackPanel>
+          <StackPanel Orientation="Horizontal"><Image Source="{DynamicResource BrandIcon}" Width="26" Height="26"/><TextBlock Text="M|B" Margin="8,0" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/></StackPanel>
+          <Grid Margin="0,12,0,8" HorizontalAlignment="Left">
+           <Border Name="CoverFrame" Width="90" Height="90" CornerRadius="9" Background="#343747">
+            <Grid><Image Source="{DynamicResource BrandIcon}" Width="68" Height="68"/><Image Name="PreviewCover" Stretch="Uniform" Width="90" Height="90"/></Grid>
+           </Border>
+           <Border Name="AvatarFrame" Width="36" Height="36" Background="#39394D" CornerRadius="18" HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="2" BorderBrush="#1E202A">
+            <Grid><TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" HorizontalAlignment="Center" VerticalAlignment="Center"/><Ellipse Name="PreviewAvatar"/></Grid>
+           </Border>
+          </Grid>
+          <TextBlock Name="PreviewTitleText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Name="PreviewState" TextWrapping="Wrap" Style="{StaticResource Muted}" Margin="0,4"/>
+          <TextBlock Name="PreviewTime" Foreground="{DynamicResource Accent}"/>
+          <Border Name="PreviewJoin" Margin="0,12,0,0" Background="#353849" CornerRadius="6" Padding="6"><TextBlock Text="Join" HorizontalAlignment="Center"/></Border>
+         </StackPanel>
+        </Border>
+        <TextBlock Text="{DynamicResource JoinHint}" TextWrapping="Wrap" Style="{StaticResource Muted}" Margin="0,10,0,0"/>
+        <TextBlock Name="PreviewNote" TextWrapping="Wrap" Style="{StaticResource Muted}" Margin="0,10,0,0"/>
+       </StackPanel>
+      </Grid>
+      <StackPanel Name="ToolsPanel" Visibility="Collapsed">
+       <StackPanel.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+         <Setter Property="Height" Value="30"/>
+         <Setter Property="FontSize" Value="12"/>
+         <Setter Property="Margin" Value="4,2,0,2"/>
+         <Setter Property="Padding" Value="9,0"/>
+         <Setter Property="Background" Value="#2C3040"/>
+         <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger></Style.Triggers>
+        </Style>
+        <Style x:Key="ToolCard" TargetType="Border">
+         <Setter Property="Background" Value="#191B25"/>
+         <Setter Property="CornerRadius" Value="16"/>
+         <Setter Property="Margin" Value="6"/>
+         <Setter Property="Padding" Value="15,14,15,12"/>
+        </Style>
+        <Style x:Key="ToolBadge" TargetType="Border">
+         <Setter Property="Background" Value="#28263A"/>
+         <Setter Property="CornerRadius" Value="10"/>
+         <Setter Property="Padding" Value="8,2"/>
+         <Setter Property="Margin" Value="0,3,0,0"/>
+         <Setter Property="HorizontalAlignment" Value="Left"/>
+        </Style>
+        <Style x:Key="ToolCaption" TargetType="TextBlock" BasedOn="{StaticResource Muted}">
+         <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+         <Setter Property="FontSize" Value="12"/>
+         <Setter Property="Margin" Value="0,3,0,0"/>
+        </Style>
+       </StackPanel.Resources>
+       <DockPanel Margin="6,0,6,7">
+        <TextBlock Text="{DynamicResource ToolsTitle}" FontSize="23" FontWeight="SemiBold" Margin="0,0,16,0"/>
+        <TextBlock Name="ModStatus" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Accent}" AutomationProperties.LiveSetting="Polite"/>
+       </DockPanel>
+       <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource ToolCard}">
+         <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+           <TextBlock Text="&#xE790;" Foreground="{DynamicResource Accent}" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" FontSize="17" Margin="0,0,10,0"/>
+           <TextBlock Text="{DynamicResource Text46}" FontWeight="SemiBold" FontSize="16"/>
+          </StackPanel>
+          <DockPanel MinHeight="68" LastChildFill="True">
+           <UniformGrid Columns="2" Width="190" DockPanel.Dock="Right" VerticalAlignment="Center">
+            <Button Content="Roboto" Click="Customize" Tag="Roboto"/>
+            <Button Content="Montserrat" Click="Customize" Tag="Montserrat"/>
+            <Button Content="TTF / OTF…" Click="Customize" Tag="font"/>
+            <Button Content="{DynamicResource ToolReset}" Click="Customize" Tag="fontReset" Foreground="{DynamicResource Accent}"/>
+           </UniformGrid>
+           <StackPanel VerticalAlignment="Center" Margin="0,3,6,3">
+            <TextBlock Text="{DynamicResource Text48}" FontWeight="SemiBold" FontSize="13"/>
+            <Border Style="{StaticResource ToolBadge}"><TextBlock Name="FontBadge" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}"/></Border>
+           </StackPanel>
+          </DockPanel>
+          <Border Height="1" Background="#2A2D39" Margin="0,4"/>
+          <DockPanel MinHeight="68" LastChildFill="True">
+           <UniformGrid Columns="2" Width="190" DockPanel.Dock="Right" VerticalAlignment="Center">
+            <Button Content="{DynamicResource Text51}" Click="Customize" Tag="crystal"/>
+            <Button Content="{DynamicResource Text52}" Click="Customize" Tag="cross"/>
+            <Button Content="PNG…" Click="Customize" Tag="cursor"/>
+            <Button Content="{DynamicResource ToolReset}" Click="Customize" Tag="cursorReset" Foreground="{DynamicResource Accent}"/>
+           </UniformGrid>
+           <StackPanel VerticalAlignment="Center" Margin="0,3,6,3">
+            <TextBlock Text="{DynamicResource Text50}" FontWeight="SemiBold" FontSize="13"/>
+            <Border Style="{StaticResource ToolBadge}"><TextBlock Name="CursorBadge" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}"/></Border>
+           </StackPanel>
+          </DockPanel>
+          <Border Height="1" Background="#2A2D39" Margin="0,4"/>
+          <UniformGrid Columns="2" Margin="-4,4,0,0">
+           <Button Content="{DynamicResource VersionFolder}" Click="OpenToolPath" Tag="version"/>
+           <Button Content="{DynamicResource CheckBackup}" Click="CheckBackup"/>
+          </UniformGrid>
+          <TextBlock Text="{DynamicResource Text47}" Style="{StaticResource ToolCaption}" TextTrimming="None" TextWrapping="Wrap"/>
+         </StackPanel>
+        </Border>
+        <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource ToolCard}">
+         <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+           <TextBlock Text="&#xE774;" Foreground="{DynamicResource Accent}" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" FontSize="17" Margin="0,0,10,0"/>
+           <TextBlock Text="{DynamicResource ClientTools}" FontWeight="SemiBold" FontSize="16"/>
+          </StackPanel>
+          <DockPanel MinHeight="68" LastChildFill="True">
+           <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center"><Button Content="{DynamicResource Text54}" Click="CheckClient" />
+            <Button Content="{DynamicResource UseDefault}" Click="Protocol" /></StackPanel>
+           <StackPanel VerticalAlignment="Center" Margin="0,3,6,3">
+            <TextBlock Text="roblox://" FontWeight="SemiBold" FontSize="13"/>
+            <Border Style="{StaticResource ToolBadge}"><TextBlock Name="ProtocolBadge" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}"/></Border>
+           </StackPanel>
+          </DockPanel>
+          <Border Height="1" Background="#2A2D39" Margin="0,4"/>
+          <StackPanel MinHeight="68" VerticalAlignment="Center">
+           <DockPanel>
+            <Button DockPanel.Dock="Right" Name="CopyPlayer" Content="{DynamicResource CopyPath}" Click="CopyPlayerPath"/>
+            <TextBlock Name="ClientBuild" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
+           </DockPanel>
+           <TextBlock Name="ClientPath" Style="{StaticResource ToolCaption}" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+          </StackPanel>
+          <Border Height="1" Background="#2A2D39" Margin="0,4"/>
+          <DockPanel MinHeight="68" LastChildFill="True">
+           <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center"><Button Content="{DynamicResource OpenLogs}" Click="OpenToolPath" Tag="logs"/>
+            <Button Content="{DynamicResource LatestLog}" Click="OpenToolPath" Tag="latest"/></StackPanel>
+           <StackPanel VerticalAlignment="Center" Margin="0,3,6,3">
+            <TextBlock Text="{DynamicResource LogsTitle}" FontWeight="SemiBold" FontSize="13"/>
+            <TextBlock Text="Roblox Player" Style="{StaticResource ToolCaption}"/>
+           </StackPanel>
+          </DockPanel>
+         </StackPanel>
+        </Border>
+        <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource ToolCard}">
+         <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+           <TextBlock Text="&#xE7C1;" Foreground="{DynamicResource Accent}" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" FontSize="17" Margin="0,0,10,0"/>
+           <TextBlock Text="{DynamicResource FlagsTools}" FontWeight="SemiBold" FontSize="16"/>
+          </StackPanel>
+          <DockPanel MinHeight="46" LastChildFill="True">
+           <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center"><Button Content="{DynamicResource Text20}" Click="OpenToolFlags" /></StackPanel>
+           <StackPanel VerticalAlignment="Center" Margin="0,3,6,3">
+            <TextBlock Text="FastFlags" FontWeight="SemiBold" FontSize="13"/>
+            <Border Style="{StaticResource ToolBadge}"><TextBlock Name="FlagsSummary" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}"/></Border>
+           </StackPanel>
+          </DockPanel>
+          <Border Height="1" Background="#2A2D39" Margin="0,4"/>
+          <DockPanel MinHeight="46" LastChildFill="True">
+           <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center"><Button Content="{DynamicResource Text45}" Click="ClearCache" Tag="art"/></StackPanel>
+           <StackPanel VerticalAlignment="Center" Margin="0,3,6,3">
+            <TextBlock Text="{DynamicResource Text68}" FontWeight="SemiBold" FontSize="13"/>
+            <TextBlock Text="{DynamicResource ArtHint}" Style="{StaticResource ToolCaption}"/>
+           </StackPanel>
+          </DockPanel>
+          <Border Height="1" Background="#2A2D39" Margin="0,4"/>
+          <DockPanel MinHeight="46" LastChildFill="True">
+           <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center"><Button Content="{DynamicResource ClearTemp}" Click="ClearCache" Tag="temp"/></StackPanel>
+           <StackPanel VerticalAlignment="Center" Margin="0,3,6,3">
+            <TextBlock Text="{DynamicResource TempTitle}" FontWeight="SemiBold" FontSize="13"/>
+            <TextBlock Text="{DynamicResource TempHint}" Style="{StaticResource ToolCaption}"/>
+           </StackPanel>
+          </DockPanel>
+         </StackPanel>
+        </Border>
+        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource ToolCard}">
+         <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+           <TextBlock Text="&#xE950;" Foreground="{DynamicResource Accent}" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" FontSize="17" Margin="0,0,10,0"/>
+           <TextBlock Text="{DynamicResource MemoryTools}" FontWeight="SemiBold" FontSize="16"/>
+          </StackPanel>
+          <DockPanel MinHeight="46" LastChildFill="True">
+           <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center"><Button Content="{DynamicResource Text16}" Click="OpenRpcSettings" /></StackPanel>
+           <StackPanel VerticalAlignment="Center" Margin="0,3,6,3">
+            <TextBlock Text="Discord IPC" FontWeight="SemiBold" FontSize="13"/>
+            <Border Style="{StaticResource ToolBadge}"><TextBlock Name="IpcBadge" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}"/></Border>
+           </StackPanel>
+          </DockPanel>
+          <Border Height="1" Background="#2A2D39" Margin="0,4"/>
+          <DockPanel MinHeight="46" LastChildFill="True">
+           <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center"><Button Content="{DynamicResource RpcMode}" Click="MinimizeRpc" Background="#6142AF"/></StackPanel>
+           <StackPanel VerticalAlignment="Center" Margin="0,3,6,3">
+            <TextBlock Text="WebView2" FontWeight="SemiBold" FontSize="13"/>
+            <TextBlock Name="WebStatus" Style="{StaticResource ToolCaption}" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+           </StackPanel>
+          </DockPanel>
+          <Border Height="1" Background="#2A2D39" Margin="0,4"/>
+          <TextBlock Text="{DynamicResource RpcModeHint}" TextWrapping="Wrap" Style="{StaticResource Muted}" FontSize="12" Margin="0,7,0,0"/>
+         </StackPanel>
+        </Border>
+       </Grid>
+      </StackPanel>
+      <StackPanel Name="ProfilePanel" Visibility="Collapsed">
+     <StackPanel Name="Settings">
+      <Border Style="{StaticResource Section}">
+       <StackPanel>
+        <TextBlock Text="{DynamicResource Text56}" FontWeight="SemiBold" FontSize="17"/>
+        <StackPanel Orientation="Horizontal" Margin="0,14">
+         <Button Click="ProfilesMenu" Content="{Binding Profile.Name}" MaxWidth="220"/>
+         <Button Content="{DynamicResource Text57}" Click="Import" Margin="10,0"/>
+         <Button Content="{DynamicResource Text58}" Click="Export"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal">
+         <TextBox Name="NewName" AutomationProperties.Name="{DynamicResource Text59}" Width="224" MaxLength="48" ToolTip="{DynamicResource Text59}"/>
+         <Button Content="{DynamicResource Text60}" Click="CreateProfile" Margin="10,0"/>
+        </StackPanel>
+        <TextBlock Margin="0,12,0,0" Text="{DynamicResource Text61}" TextWrapping="Wrap" Style="{StaticResource Muted}"/>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource Section}">
+       <StackPanel>
+        <TextBlock Text="{DynamicResource Text62}" FontSize="17" FontWeight="SemiBold"/>
+        <TextBlock Text="{DynamicResource Text63}" Margin="0,14,0,6"/>
+        <StackPanel Orientation="Horizontal">
+         <RadioButton Name="Wide" Foreground="White" Content="{DynamicResource Text64}" GroupName="Density"/>
+         <RadioButton Name="Normal" Foreground="White" Content="{DynamicResource Text65}" GroupName="Density" Margin="18,0"/>
+         <RadioButton Name="Compact" Foreground="White" Content="{DynamicResource Text66}" GroupName="Density"/>
+        </StackPanel>
+        <TextBlock Text="{DynamicResource Text67}" Margin="0,14,0,6"/>
+        <Slider Name="Corners" Maximum="24" Width="250" HorizontalAlignment="Left" IsSnapToTickEnabled="True" AutoToolTipPlacement="TopLeft"/>
+        <CheckBox Name="Covers" Content="{DynamicResource Text68}"/>
+        <CheckBox Name="Notes" Content="{DynamicResource Text69}"/>
+        <Button Content="{DynamicResource Text70}" Style="{StaticResource Primary}" Click="ApplyView" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+     <TextBlock Text="{DynamicResource Text71}" FontSize="18" Margin="0,8"/>
+     <ItemsControl Name="Archive"><ItemsControl.ItemTemplate><DataTemplate>
+      <DockPanel Margin="0,4">
+       <Button DockPanel.Dock="Right" Content="{DynamicResource Text72}" Click="Favorite"/>
+       <Button DockPanel.Dock="Right" Content="{DynamicResource Text73}" Click="Edit" Margin="6,0"/>
+       <Button DockPanel.Dock="Right" Content="{DynamicResource Text74}" Click="Remove"/>
+       <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+     </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+      </StackPanel>
+     </StackPanel>
+    </ScrollViewer>
+   </Grid>
+  </DockPanel>
+ </DockPanel>
+ <Border Name="Intro" Background="#101116" IsHitTestVisible="False">
+  <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+   <Image Source="{DynamicResource BrandIcon}" Height="92" Width="92"/>
+   <TextBlock Text="M|B" FontSize="32" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,12"/>
+  </StackPanel>
+ </Border>
+ <Popup Name="Progress" PlacementTarget="{Binding ElementName=Shell}" Placement="Center" AllowsTransparency="True" PopupAnimation="Fade">
+  <Border Background="#262736" Padding="32,26" CornerRadius="24" Width="414">
+   <StackPanel>
+    <Image Source="{DynamicResource BrandIcon}" Height="44" HorizontalAlignment="Left"/>
+    <TextBlock Name="Stage" FontSize="20" FontWeight="SemiBold" Margin="0,14" Foreground="White" TextWrapping="Wrap"/>
+    <TextBlock Text="FastFlags   →   roblox://   →   Roblox Player" Foreground="#C3C9D8" Margin="0,0,0,12"/>
+    <ProgressBar Height="4" IsIndeterminate="True" Foreground="{DynamicResource Accent}" Background="#373748" BorderThickness="0"/>
+   </StackPanel>
+  </Border>
+ </Popup>
+ </Grid>
 </Window>

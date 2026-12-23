@@ -20,6 +20,7 @@
     <Using Remove="System.Drawing" />
     <Resource Include="Assets/*.png" />
     <Resource Include="Assets/MBlox.svg" />
+    <EmbeddedResource Include="..\..\installer\MB-update.pub" LogicalName="MB-update.pub" Condition="Exists('..\..\installer\MB-update.pub')" />
     <EmbeddedResource Include="Resources/*.json" />
     <Content Include="Portal\index.html;Portal\portal.css;Portal\portal.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\MBlox.Core\MBlox.Core.csproj" />

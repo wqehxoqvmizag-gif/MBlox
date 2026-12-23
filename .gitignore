@@ -103,3 +103,6 @@ AssetBackups/
 *.p12
 /AGENTS.md
 /AGENTS.md.txt
+/MB-Setup-*.exe.sig
+
+*.dpapi

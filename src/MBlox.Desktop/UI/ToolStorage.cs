@@ -20,6 +20,27 @@ internal static class ToolStorage
         foreach (var file in directory.EnumerateFiles("*", options)) yield return file;
     }
 
+    internal static void ClearOldInstallers(string staging, DateTime cutoff)
+    {
+        try
+        {
+            foreach (var file in Files(staging))
+            {
+                var folder = file.Directory!;
+                if (file.Name != MBlox.Core.Updates.ReleasePackage.FileName ||
+                    !Guid.TryParseExact(folder.Name, "N", out _) ||
+                    folder.Parent?.FullName != staging || file.LastWriteTimeUtc >= cutoff) continue;
+                try
+                {
+                    file.Delete();
+                    folder.Delete(false);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     internal static long CacheSize(string? profile)
     {
         if (profile == null) return 0;

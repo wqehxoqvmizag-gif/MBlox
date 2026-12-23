@@ -9,6 +9,9 @@ namespace MBlox.Desktop;
 
 public partial class App : Application
 {
+    // Held until process exit, including cleanup of WebView2, tray and Discord.
+    private readonly Mutex _running = new(false, "MBloxRunning-00B175B8-40DA-43AF-835F-C0D83848AB08");
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);

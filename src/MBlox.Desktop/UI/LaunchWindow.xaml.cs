@@ -298,6 +298,7 @@ public partial class LaunchWindow : Window
         });
         InitializePortal();
         Splash();
+        InitializeUpdates();
         Search.Focus();
         if (_options.Probe) await _model.RefreshCommand.ExecuteAsync(null);
         else _model.SkipInitialCheck();

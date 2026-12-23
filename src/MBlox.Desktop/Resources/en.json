@@ -378,5 +378,22 @@
   "AssetMissing": "No files",
   "AssetMixed": "Mixed",
   "PresetGame": "Game from library",
-  "EmptyPresetLibrary": "Sync your Roblox favorites and recent games to create a preset."
+  "EmptyPresetLibrary": "Sync your Roblox favorites and recent games to create a preset.",
+  "UpdateCheckLabel": "Check for updates",
+  "UpdateLaterLabel": "Later",
+  "UpdateAvailable": "M|B update available",
+  "UpdateChecking": "Checking GitHub Releases…",
+  "UpdateCurrent": "You’re up to date.",
+  "UpdateOffline": "Could not check for updates. Try again later.",
+  "UpdateIncomplete": "The release is missing a valid installer or signature.",
+  "UpdatePortable": "Install M|B using the official installer to enable in-app updates.",
+  "UpdateUnconfigured": "This build has no update verification key.",
+  "UpdateNoNotes": "No release notes provided.",
+  "UpdateDownload": "Downloading installer…",
+  "UpdateVerify": "Verifying integrity and signature…",
+  "UpdateFailed": "Download failed. Please try again.",
+  "UpdateInvalid": "Update verification failed. Setup was not started.",
+  "UpdateReady": "Signature verified. Save your changes before closing M|B.",
+  "UpdateInstall": "Close and install",
+  "UpdateLaunchFailed": "Setup could not start. M|B will stay open."
 }

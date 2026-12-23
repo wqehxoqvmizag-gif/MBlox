@@ -23,6 +23,7 @@ public sealed class Words : IValueConverter
     {
         _en = language=="en";
         foreach (var pair in _en ? En : Ru) Application.Current.Resources[pair.Key] = pair.Value;
+        Application.Current.Resources["UpdateActionLabel"] = _en ? "Update" : Ru["ServerRefresh"];
     }
     private static List<(Regex,string)> BuildFormats()
     {

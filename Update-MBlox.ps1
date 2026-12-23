@@ -1,12 +1,33 @@
 [CmdletBinding()]
-param([switch]$Package)
+param([switch]$Package, [switch]$Release, [switch]$InitSigningKey, [switch]$BackupSigningKey)
 
 $ErrorActionPreference = 'Stop'
+$publisher = Join-Path $PSScriptRoot 'tools\MBlox.Release'
 $project = Join-Path $PSScriptRoot 'src\MBlox.Desktop\MBlox.Desktop.csproj'
 $target = Join-Path $PSScriptRoot 'artifacts\MBlox-Hybrid'
 $exe = Join-Path $target 'MBlox.exe'
-$dotnet = Join-Path $HOME '.dotnet\dotnet.exe'
-if (!(Test-Path -LiteralPath $dotnet)) { $dotnet = (Get-Command dotnet.exe).Source }
+$dotnet = $env:MB_RELEASE_DOTNET
+if (!$dotnet) {
+    $dotnet = Join-Path $HOME '.dotnet\dotnet.exe'
+    if (!(Test-Path -LiteralPath $dotnet)) { $dotnet = (Get-Command dotnet.exe).Source }
+}
+if ($BackupSigningKey) {
+    & $dotnet run --project $publisher -c Release -- backup $PSScriptRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Signing key backup failed.' }
+    return
+}
+if ($InitSigningKey) {
+    & $dotnet run --project $publisher -c Release -- init $PSScriptRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Signing key initialization failed.' }
+    return
+}
+if ($Release) {
+    if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'installer\MB-update.pub'))) {
+        throw 'Missing update key. Restore MB-update.pub or run -InitSigningKey once for the very first release.'
+    }
+    $compiler = (Get-Command ISCC.exe).Source
+    $Package = $true
+}
 $buildOptions = @($project, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
     '-p:SatelliteResourceLanguages=ru', '-p:DebugType=None', '-m:1')
 $manifest = Join-Path $PSScriptRoot 'installer\MB-publish.tmp'
@@ -127,4 +148,13 @@ if ($Package) {
         if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial }
         Remove-Item -LiteralPath $manifest -ErrorAction SilentlyContinue
     }
+}
+
+if ($Release) {
+    $signature = Join-Path $PSScriptRoot 'MB-Setup-win-x64.exe.sig'
+    if (Test-Path -LiteralPath $signature) { Remove-Item -LiteralPath $signature }
+    & $compiler (Join-Path $PSScriptRoot 'installer\MB.iss')
+    if ($LASTEXITCODE -ne 0) { throw 'Setup build failed.' }
+    & $dotnet run --project $publisher -c Release -- sign $PSScriptRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Signing failed. Do not publish this release.' }
 }

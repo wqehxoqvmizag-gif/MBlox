@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using MBlox.Core.Launch;
 
 namespace MBlox.Desktop.UI;
 
@@ -8,12 +7,13 @@ public partial class PlaceDialog : Window
 {
     internal Place Value { get; private set; }
 
-    internal PlaceDialog(Place place, IEnumerable<string> profiles)
+    internal PlaceDialog(Place place, IEnumerable<string> profiles, Place[] games)
     {
         InitializeComponent();
         Value = place;
         LabelInput.Text = place.Name;
-        Address.Text = place.Target;
+        GameList.ItemsSource = games;
+        if (place.Target.Length > 0) GameList.SelectedItem = place;
         Memo.Text = place.Note;
         Colors.ItemsSource = Enumerable.Range(0, 4).Select(i => (place with { Cover = i }).Tint);
         Colors.SelectedIndex = place.Cover;
@@ -41,10 +41,10 @@ public partial class PlaceDialog : Window
     private void Save(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(LabelInput.Text)) Error.Text = Words.T("Введите название.");
-        else if (!LaunchTarget.TryParse(Address.Text, out _, out _)) Error.Text = Words.T("Проверьте PlaceId и формат JobId.");
+        else if (GameList.SelectedItem is not Place game) Error.Text = Words.T("Выберите игру из списка.");
         else
         {
-            Value = Value with { Name = LabelInput.Text.Trim(), Target = Address.Text.Trim(),
+            Value = Value with { Name = LabelInput.Text.Trim(), Target = game.Target,
                 Note = Memo.Text.Trim(), Cover = Math.Max(0, Colors.SelectedIndex) };
             DialogResult = true;
         }

@@ -191,7 +191,7 @@ function showPanel(panel) {
 function library(data) {
   const bar = heading(main, tr('Избранное'));
   button(bar, '↻', 'sync', -1, 'refresh', tr('Обновить игры Roblox'));
-  button(bar, tr('＋ Добавить'), 'add', -1, 'soft', tr('Добавить ручной пресет'));
+  button(bar, tr('＋ Добавить'), 'add', -1, 'soft', tr('Создать пресет из библиотеки'));
   const synced = data.Cards.filter(card => card.Synced).length;
   if (data.FavoriteError) state(main, data.FavoriteError, tr('Повторить'), 'sync');
   else if (!synced) {

@@ -105,25 +105,6 @@ public partial class LaunchWindow
         }
     }
 
-    private async void BrowseServers(object sender, RoutedEventArgs e)
-    {
-        if (!_ready)
-        {
-            Report(Words.T("Сессия WebView2 недоступна."));
-            return;
-        }
-        if (!LaunchTarget.TryParse(_model.TargetText, out var target, out _))
-        {
-            TargetInput.Focus();
-            return;
-        }
-        Manual.IsOpen = false;
-        if (_page >= 2) Navigate(NavBar.Children[0], e);
-        ClearPanel();
-        _serverGame = new Place(target.PlaceId.ToString(), target.PlaceId.ToString()) { FromRoblox = true };
-        await LoadPanelAsync();
-    }
-
     private async Task PanelActionAsync(PortalAction command)
     {
         var i = command.Index;

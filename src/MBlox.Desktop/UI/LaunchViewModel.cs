@@ -15,14 +15,13 @@ internal sealed record LaunchPanel(
 internal sealed partial class LaunchViewModel(LaunchService service) : ObservableObject
 {
     private static readonly LaunchPanel Empty = new("Библиотека игр",
-        "Ctrl+L — поиск по избранному и истории. Для ручного запуска выберите «Запуск по ID».", Active);
+        "Ctrl+L — поиск по избранному и истории. Нажмите Enter, чтобы запустить выбранную игру.", Active);
 
     private int _probeId;
     private PlayerInstallation? _player;
     public PlayerInstallation? Player => _player;
 
     [ObservableProperty] private string _targetText = "";
-    [ObservableProperty] private string _hint = "Например, 920587237";
     [ObservableProperty] private bool _inputError;
     [ObservableProperty] private LaunchPanel _panel = Empty;
     [ObservableProperty] private string _profileLabel = "Без изменений";
@@ -65,24 +64,13 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
     {
         bool valid = LaunchTarget.TryParse(TargetText, out var target, out var error);
         InputError = !valid && (submitted || error != TargetError.Empty);
-        Hint = error switch
-        {
-            TargetError.Empty => submitted ? "Введите PlaceId игры." : "Например, 920587237",
-            TargetError.InvalidPlaceId => "PlaceId должен быть целым положительным числом без других символов.",
-            TargetError.MissingJobId => "После двоеточия нужен JobId. Для обычного входа уберите двоеточие.",
-            TargetError.InvalidJobId => "JobId должен иметь формат xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.",
-            TargetError.TooManyParts => "Разделите PlaceId и JobId одним двоеточием.",
-            _ when target?.JobId != null => "Вход на конкретный сервер",
-            _ => "Автоматический выбор сервера в Roblox"
-        };
-
         if (InputError)
         {
             Panel = Empty with
             {
-                Heading = "Проверьте цель",
+                Heading = "Игра недоступна",
                 Target = Problem,
-                Detail = "Поддерживаются PlaceId и PlaceId:JobId. Ссылка целиком не нужна."
+                Detail = "Обновите библиотеку и выберите игру заново."
             };
         }
         else if (_player is { Status: not PlayerStatus.Ready })
@@ -95,12 +83,12 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
         }
         else if (_player is null)
         {
-            Panel = new("Проверяем Roblox Player…", "Можно нажать Enter для запуска.", Complete, Active);
+            Panel = new("Проверяем Roblox Player…", "Проверяем установку перед запуском.", Complete, Active);
         }
         else
         {
             Panel = new("Готово к запуску", target!.JobId is null
-                ? $"Игра {target.PlaceId}. Нажмите Enter, чтобы открыть Roblox Player."
+                ? $"Игра {target.PlaceId}. Сервер выберет Roblox."
                 : $"Игра {target.PlaceId}. Доступность указанного сервера проверит Roblox.",
                 Complete, Complete, Active);
         }
@@ -200,7 +188,7 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
                     DescribeTarget(submitted: true);
                     break;
                 case LaunchOutcome.Cancelled:
-                    Panel = new("Запуск отменён", "Для повторного запуска нажмите Enter.", Complete, Complete, Pending);
+                    Panel = new("Запуск отменён", "Чтобы повторить запуск, выберите игру ещё раз.", Complete, Complete, Pending);
                     break;
                 case LaunchOutcome.Failed:
                     Panel = new("Windows не открыла Roblox Player",
@@ -227,15 +215,6 @@ internal sealed partial class LaunchViewModel(LaunchService service) : Observabl
             _ => new("Открываем Roblox Player…", "Передаём запрос Windows.", Complete, Complete, Active)
         };
     }
-
-    public void ShowClipboardError(bool empty)
-    {
-        Panel = new(empty ? "В буфере обмена нет текста" : "Буфер обмена занят",
-            "Скопируйте идентификатор игры и повторите вставку.", Problem);
-    }
-
-    public void ShowPasteFormatError() => Panel = new("Не удалось вставить цель",
-        "Скопируйте одну строку с PlaceId или парой PlaceId:JobId.", Problem);
 
     public void ShowDownloadError() => Panel = new("Браузер не открылся",
         "Адрес официальной страницы загрузки — https://www.roblox.com/download", Pending, Problem);

@@ -2,7 +2,6 @@ using System.IO;
 using System.Windows.Controls;
 using Microsoft.Win32;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -57,7 +56,7 @@ public partial class LaunchWindow : Window
     private void Navigate(object sender, RoutedEventArgs e)
     {
         var index = int.Parse((string)((Button)sender).Tag);
-        Matches.IsOpen = Manual.IsOpen = false;
+        Matches.IsOpen = false;
         if (index == 4) { OpenFlags(sender, e); return; }
         ClearPanel();
         DisposeWardrobe();
@@ -210,9 +209,15 @@ public partial class LaunchWindow : Window
     {
         var flags = _library.Load(out _).Select(f => f.Name).ToList();
         string? selected = _model.SelectedPlan?.Profile.Name;
-        var draft = original ?? new Place("", _model.TargetText, flags.Contains(selected ?? "") ? selected : null,
+        var games = Place.PresetGames(LibraryGames(), original).ToArray();
+        if (games.Length == 0)
+        {
+            Report("Синхронизируйте избранное и недавние игры Roblox, чтобы создать пресет.");
+            return;
+        }
+        var draft = original ?? new Place("", "", flags.Contains(selected ?? "") ? selected : null,
             Favorite: true, Cover: _portal.Profile.Cards.Count % 4);
-        var dialog = new PlaceDialog(draft, flags) { Owner = this, Title = original == null ? Words.T("Новая карточка") : Words.T("Изменить карточку") };
+        var dialog = new PlaceDialog(draft, flags, games) { Owner = this, Title = original == null ? Words.T("Новая карточка") : Words.T("Изменить карточку") };
         if (dialog.ShowDialog() == true)
         {
             _portal.Replace(original, dialog.Value);
@@ -249,12 +254,8 @@ public partial class LaunchWindow : Window
         finally { _busy = false; Shell.IsEnabled = true; Search.Focus(); }
     }
 
-
-    private async void Launch(object sender, RoutedEventArgs e) { Manual.IsOpen = false; await Start(null); }
-
-    private Task Start(Place? card, bool publicServer = false) => RunBusy(async () =>
+    private Task Start(Place visit, bool publicServer = false) => RunBusy(async () =>
     {
-        var visit = card ?? new Place(_model.TargetText.Split(':')[0].Trim(), _model.TargetText.Trim()) { FromRoblox = true };
         var pending = _model.SelectedPlan;
         var preset = _portal.Profile.FlagsFor(visit, pending?.Profile.Name);
         if (visit.Id.Length > 0 && preset != null && preset != pending?.Profile.Name)
@@ -273,7 +274,7 @@ public partial class LaunchWindow : Window
             }
             _model.SelectProfile(plan);
         }
-        if (card != null) _model.TargetText = card.Target;
+        _model.TargetText = visit.Target;
         if (visit.Name.Length > 80) visit = visit with { Name = visit.Name[..80] };
         try { await TrackLaunch(); }
         finally
@@ -331,7 +332,7 @@ public partial class LaunchWindow : Window
                 e.Handled = true;
                 return;
             }
-            Matches.IsOpen = Manual.IsOpen = false;
+            Matches.IsOpen = false;
             Search.Clear();
             _model.Clear();
             Search.Focus();
@@ -344,60 +345,6 @@ public partial class LaunchWindow : Window
             if (_model.RefreshCommand.CanExecute(null)) _model.RefreshCommand.Execute(null);
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && TargetInput.IsKeyboardFocused && Keyboard.Modifiers == ModifierKeys.None)
-        {
-            Launch(sender, e);
-            e.Handled = true;
-        }
-    }
-
-    private void PasteTarget(object sender, RoutedEventArgs e)
-    {
-        if (_busy) return;
-        TargetInput.Focus();
-        try
-        {
-            string text = Clipboard.GetText().Trim();
-            if (text.Length == 0) _model.ShowClipboardError(empty: true);
-            else ReplaceSelection(text, replaceAll: true);
-        }
-        catch (ExternalException)
-        {
-            _model.ShowClipboardError(empty: false);
-        }
-    }
-
-    private void OnPasting(object sender, DataObjectPastingEventArgs e)
-    {
-        // Don't let a single-line TextBox silently discard the rest of a pasted URL or line.
-        e.CancelCommand();
-        if (_busy) return;
-        try
-        {
-            if (e.DataObject.GetData(DataFormats.UnicodeText) is string text && !string.IsNullOrWhiteSpace(text))
-                ReplaceSelection(text.Trim(), replaceAll: false);
-            else
-                _model.ShowClipboardError(empty: true);
-        }
-        catch (ExternalException)
-        {
-            _model.ShowClipboardError(empty: false);
-        }
-    }
-
-    private void ReplaceSelection(string text, bool replaceAll)
-    {
-        int remaining = replaceAll ? 0 : TargetInput.Text.Length - TargetInput.SelectionLength;
-        if (text.Length > TargetInput.MaxLength - remaining || text.Contains('\n') || text.Contains('\r'))
-        {
-            _model.ShowPasteFormatError();
-            return;
-        }
-
-        if (replaceAll) TargetInput.SelectAll();
-        int start = TargetInput.SelectionStart;
-        TargetInput.SelectedText = text;
-        TargetInput.Select(start + text.Length, 0);
     }
 
     private void DownloadPlayer(object sender, RoutedEventArgs e)

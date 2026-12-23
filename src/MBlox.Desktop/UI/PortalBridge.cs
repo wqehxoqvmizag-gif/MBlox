@@ -131,7 +131,7 @@ public partial class LaunchWindow
         AccountStatus.Text = Words.T("Ошибка WebView2");
         AccountStatus.ToolTip = reason;
         _view.Visibility = Visibility.Collapsed;
-        Fallback.Text = Words.T($"Портал недоступен ({reason}). Проверьте WebView2 Runtime и папку Portal, затем перезапустите M|B. Запуск по PlaceId и FastFlags доступны.");
+        Fallback.Text = Words.T($"Портал недоступен ({reason}). Проверьте WebView2 Runtime и папку Portal, затем перезапустите M|B. Редактор FastFlags доступен по Ctrl+P.");
     }
 
     private async void ResetSession(bool restoring = false)

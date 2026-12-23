@@ -13,8 +13,30 @@
  <StackPanel Margin="24">
   <TextBlock Text="{DynamicResource Text75}"/>
   <TextBox Name="LabelInput" MaxLength="80"/>
-  <TextBlock Text="PlaceId  /  PlaceId:JobId"/>
-  <TextBox Name="Address" MaxLength="128"/>
+  <TextBlock Text="{DynamicResource PresetGame}"/>
+  <ListBox Name="GameList" AutomationProperties.Name="{DynamicResource PresetGame}"
+           TextSearch.TextPath="Name" IsTextSearchEnabled="True" MaxHeight="116" Margin="0,6,0,14" Padding="4"
+           ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="{StaticResource Panel}"
+           Foreground="{StaticResource Text}" BorderThickness="0">
+   <ListBox.ItemContainerStyle>
+    <Style TargetType="ListBoxItem">
+     <Setter Property="Padding" Value="8,5"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="ListBoxItem">
+        <Border Name="Surface" Background="Transparent" Padding="{TemplateBinding Padding}" CornerRadius="6">
+         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#2C3040"/></Trigger>
+         <Trigger Property="IsSelected" Value="True"><Setter TargetName="Surface" Property="Background" Value="#493873"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+   </ListBox.ItemContainerStyle>
+  </ListBox>
   <TextBlock Text="FastFlags"/>
   <Button Name="Config" Click="SelectFlags" Style="{StaticResource Action}" Background="#252834" Margin="0,6,0,14"/>
   <TextBlock Text="{DynamicResource Text76}"/>

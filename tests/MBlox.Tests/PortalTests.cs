@@ -10,6 +10,21 @@ public sealed class PortalTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, true);
 
+    [Fact]
+    public void PresetPickerKeepsLegacyServerAndOffersEachOtherGameOnce()
+    {
+        var other = _card with { Name = "Another", Target = "456:12345678-1234-1234-1234-123456789012" };
+        Place[] library = [_card, other, new("Duplicate", "456"), new("Invalid", "0")];
+
+        var choices = Place.PresetGames(library, _card).ToArray();
+        Assert.Same(_card, choices[0]);
+        Assert.Equal(2, choices.Length);
+        Assert.Equal("456", choices[1].Target);
+        Assert.Equal(new[] { "123", "456" }, Place.PresetGames(library, null).Select(p => p.Target));
+        Assert.Same(_card, Assert.Single(Place.PresetGames([], _card)));
+        Assert.Empty(Place.PresetGames([], null));
+    }
+
     private PortalViewModel Load()
     {
         var portal = new PortalViewModel(_root);

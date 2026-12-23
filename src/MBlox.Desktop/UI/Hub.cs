@@ -104,25 +104,19 @@ public partial class LaunchWindow
         Intro.BeginAnimation(OpacityProperty,fade);
     }
 
-    private void OpenId(object sender, RoutedEventArgs e)
+    private IEnumerable<Place> LibraryGames()
     {
-        Matches.IsOpen = false;
-        Manual.IsOpen = true;
-        TargetInput.Focus();
-        TargetInput.SelectAll();
+        var profile = _portal.Profile;
+        return _games.Favorites.Select(id => _games.Card(id, profile))
+            .Concat(profile.Cards.Where(x => x.Favorite))
+            .Concat(_games.Timeline(profile).Select(x => x.Place));
     }
-    private void IdKey(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Escape) Manual.IsOpen = false;
-        if (e.Key == Key.Enter && !e.IsRepeat && !e.Handled) { e.Handled = true; Launch(sender,e); }
-    }
+
     private void FindGames(object sender, RoutedEventArgs e)
     {
         var query = Search.Text.Trim();
         if (query.Length == 0 || !Search.IsKeyboardFocused) { Matches.IsOpen = false; return; }
-        var profile = _portal.Profile;
-        var matches = _games.Favorites.Select(id => _games.Card(id,profile))
-            .Concat(profile.Cards.Where(x => x.Favorite)).Concat(_games.Timeline(profile).Select(x=>x.Place))
+        var matches = LibraryGames()
             .Where(x=>x.Name.Contains(query,StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(x=>x.Name.StartsWith(query,StringComparison.OrdinalIgnoreCase))
             .DistinctBy(x=>x.Target).Take(24).Select(x=>new Hit(x,_games.Image(x.Id,false))).ToArray();

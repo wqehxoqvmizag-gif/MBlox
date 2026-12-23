@@ -132,7 +132,6 @@
        </Style></TextBlock.Style>
       </TextBlock>
      </Button>
-     <Button Name="IdButton" DockPanel.Dock="Right" Content="{DynamicResource Text19}" Click="OpenId" Margin="8,0,0,0"/>
      <Button DockPanel.Dock="Right" Background="Transparent" Click="FlagsMenu" ToolTip="{DynamicResource Text20}">
       <TextBlock MaxWidth="125" TextTrimming="CharacterEllipsis" Text="{Binding ProfileLabel,Converter={x:Static ui:Words.Converter},StringFormat={}{0}  ▾}"/>
      </Button>
@@ -140,21 +139,6 @@
       <DockPanel>
        <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
        <TextBlock DockPanel.Dock="Right" Text="Ctrl L" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
-       <Popup Name="Manual" PlacementTarget="{Binding ElementName=IdButton}" Placement="Bottom" StaysOpen="False" VerticalOffset="8" AllowsTransparency="True" PopupAnimation="Fade">
-        <Border Background="#242633" CornerRadius="16" Padding="12" Width="502">
-         <DockPanel>
-          <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{DynamicResource Text21}" Click="Launch"/>
-          <Button DockPanel.Dock="Right" Content="{DynamicResource Servers}" Click="BrowseServers" Background="Transparent"/>
-         <Button DockPanel.Dock="Left" Background="Transparent" Content="&#xE77F;" FontFamily="Segoe MDL2 Assets" Click="PasteTarget" ToolTip="{DynamicResource Text22}"/>
-          <Grid>
-           <TextBox Name="TargetInput" AutomationProperties.Name="{DynamicResource Text23}" Text="{Binding TargetText,UpdateSourceTrigger=PropertyChanged}" DataObject.Pasting="OnPasting" MaxLength="128" ToolTip="{Binding Hint, Converter={x:Static ui:Words.Converter}}" KeyDown="IdKey"/>
-           <TextBlock Text="PlaceId  /  PlaceId:JobId" Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="#939AB0">
-            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=TargetInput}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-           </TextBlock>
-          </Grid>
-         </DockPanel>
-        </Border>
-       </Popup>
        <Popup Name="Matches" PlacementTarget="{Binding ElementName=Search}" Placement="Bottom" HorizontalOffset="-26" VerticalOffset="6" StaysOpen="True" AllowsTransparency="True" PopupAnimation="Fade">
         <Border Width="420" Background="#212331" Padding="10" CornerRadius="16">
          <StackPanel>

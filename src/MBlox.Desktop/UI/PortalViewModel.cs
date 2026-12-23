@@ -12,6 +12,22 @@ internal sealed record Place(string Name, string Target, string? Flags = null, s
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FromRoblox { get; init; }
 
+    internal static IEnumerable<Place> PresetGames(IEnumerable<Place> library, Place? original)
+    {
+        // Preserve old server bindings when editing. New presets use the game even for server visits.
+        var seen = new HashSet<string>();
+        if (original != null)
+        {
+            seen.Add(original.Id);
+            yield return original;
+        }
+        foreach (var game in library)
+        {
+            var id = game.Id;
+            if (id.Length > 0 && seen.Add(id)) yield return new Place(game.Name, id);
+        }
+    }
+
     [JsonIgnore] public string Config => Flags ?? "Без изменений";
     [JsonIgnore] public string Star => Favorite ? "★" : "☆";
     [JsonIgnore] public string Tint => new[] { "#8460EF", "#278DA6", "#CE637E", "#4273D5" }[Cover];

@@ -10,6 +10,7 @@
     <SolidColorBrush x:Key="Good" Color="#76D6B2"/>
     <SolidColorBrush x:Key="Alert" Color="#FF9D95"/>
     <BooleanToVisibilityConverter x:Key="VisibleWhen"/>
+    <CornerRadius x:Key="Radius">5</CornerRadius>
 
     <Style TargetType="ToolTip">
         <Setter Property="Background" Value="{StaticResource Panel}"/>
@@ -25,7 +26,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Surface" CornerRadius="5" Background="{TemplateBinding Background}"
+                    <Border x:Name="Surface" CornerRadius="{DynamicResource Radius}" Background="{TemplateBinding Background}"
                             BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
                         <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
                     </Border>

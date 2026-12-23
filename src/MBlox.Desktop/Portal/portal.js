@@ -310,7 +310,7 @@ window.chrome.webview.addEventListener('message', ({data}) => {
   main.replaceChildren(); side.replaceChildren();
   side.hidden = page !== 0;
   main.style.setProperty('--width', [276,216,172][data.Density]+'px');
-  main.style.setProperty('--radius', data.Radius+'px');
+  document.documentElement.style.setProperty('--radius', data.Radius+'px');
   if (page === 0) {
     const bar = heading(main, tr('Друзья'));
     playerSearch(bar,draft);

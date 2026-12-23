@@ -26,7 +26,7 @@
    <Setter Property="Background" Value="#252834"/><Setter Property="Foreground" Value="{StaticResource Text}"/>
    <Setter Property="Padding" Value="12,7"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border Name="Pill" CornerRadius="24" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
+    <Border Name="Pill" CornerRadius="{DynamicResource Radius}" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
     </Border>
     <ControlTemplate.Triggers>
@@ -56,7 +56,7 @@
   <Style x:Key="Segment" TargetType="RadioButton">
    <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-    <Border Name="Tab" Padding="12,7" CornerRadius="9" Background="Transparent">
+    <Border Name="Tab" Padding="12,7" CornerRadius="{DynamicResource Radius}" Background="Transparent">
      <ContentPresenter VerticalAlignment="Center"/>
     </Border>
     <ControlTemplate.Triggers>
@@ -135,19 +135,19 @@
      <Button DockPanel.Dock="Right" Background="Transparent" Click="FlagsMenu" ToolTip="{DynamicResource Text20}">
       <TextBlock MaxWidth="125" TextTrimming="CharacterEllipsis" Text="{Binding ProfileLabel,Converter={x:Static ui:Words.Converter},StringFormat={}{0}  ▾}"/>
      </Button>
-     <Border Background="#20232E" CornerRadius="22" Padding="16,0,12,0">
+     <Border Background="#20232E" CornerRadius="{DynamicResource Radius}" Padding="16,0,12,0">
       <DockPanel>
        <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
        <TextBlock DockPanel.Dock="Right" Text="Ctrl L" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
        <Popup Name="Matches" PlacementTarget="{Binding ElementName=Search}" Placement="Bottom" HorizontalOffset="-26" VerticalOffset="6" StaysOpen="True" AllowsTransparency="True" PopupAnimation="Fade">
-        <Border Width="420" Background="#212331" Padding="10" CornerRadius="16">
+        <Border Width="420" Background="#212331" Padding="10" CornerRadius="{DynamicResource Radius}">
          <StackPanel>
           <TextBlock Text="{DynamicResource Text24}" Margin="12,6" Style="{StaticResource Muted}"/>
           <ListBox Name="Results" Background="Transparent" BorderThickness="0" Foreground="White" MaxHeight="328" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling">
-           <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border Name="Surface" CornerRadius="12"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="Surface" Property="Background" Value="#39324D"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+           <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border Name="Surface" CornerRadius="{DynamicResource Radius}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="Surface" Property="Background" Value="#39324D"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
            <ListBox.ItemTemplate><DataTemplate>
             <Button Background="Transparent" Click="PlayResult" Padding="8,5"><DockPanel Width="365">
-              <Border Width="39" Height="39" CornerRadius="10" Background="#35394B"><Grid><TextBlock Text="▶" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image Source="{Binding Image}"/></Grid></Border>
+              <Border Width="39" Height="39" CornerRadius="{DynamicResource Radius}" Background="#35394B"><Grid><TextBlock Text="▶" HorizontalAlignment="Center" VerticalAlignment="Center"/><Image Source="{Binding Image}"/></Grid></Border>
               <TextBlock DockPanel.Dock="Right" Text="↵" VerticalAlignment="Center"/>
               <TextBlock Text="{Binding Game.Name}" Margin="12,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             </DockPanel></Button>
@@ -167,7 +167,7 @@
      </Border>
     </DockPanel>
    </DockPanel>
-   <Border Name="UpdateCard" DockPanel.Dock="Bottom" Visibility="Collapsed" CornerRadius="14"
+   <Border Name="UpdateCard" DockPanel.Dock="Bottom" Visibility="Collapsed" CornerRadius="{DynamicResource Radius}"
            Margin="0,6,0,10" Padding="16,11" Background="#1B1E2A" BorderBrush="{StaticResource Line}" BorderThickness="1">
     <DockPanel>
      <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Orientation="Horizontal" Margin="12,0,0,0">
@@ -269,11 +269,11 @@
        </StackPanel>
        <StackPanel Grid.Column="2">
         <TextBlock Text="{DynamicResource PreviewTitle}" Style="{StaticResource Muted}" Margin="0,8,0,12"/>
-        <Border Background="#1E202A" Padding="16" CornerRadius="14">
+        <Border Background="#1E202A" Padding="16" CornerRadius="{DynamicResource Radius}">
          <StackPanel>
           <StackPanel Orientation="Horizontal"><Image Source="{DynamicResource BrandIcon}" Width="26" Height="26"/><TextBlock Text="M|B" Margin="8,0" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/></StackPanel>
           <Grid Margin="0,12,0,8" HorizontalAlignment="Left">
-           <Border Name="CoverFrame" Width="90" Height="90" CornerRadius="9" Background="#343747">
+           <Border Name="CoverFrame" Width="90" Height="90" CornerRadius="{DynamicResource Radius}" Background="#343747">
             <Grid><Image Source="{DynamicResource BrandIcon}" Width="68" Height="68"/><Image Name="PreviewCover" Stretch="Uniform" Width="90" Height="90"/></Grid>
            </Border>
            <Border Name="AvatarFrame" Width="36" Height="36" Background="#39394D" CornerRadius="18" HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="2" BorderBrush="#1E202A">
@@ -283,7 +283,7 @@
           <TextBlock Name="PreviewTitleText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
           <TextBlock Name="PreviewState" TextWrapping="Wrap" Style="{StaticResource Muted}" Margin="0,4"/>
           <TextBlock Name="PreviewTime" Foreground="{DynamicResource Accent}"/>
-          <Border Name="PreviewJoin" Margin="0,12,0,0" Background="#353849" CornerRadius="6" Padding="6"><TextBlock Text="Join" HorizontalAlignment="Center"/></Border>
+          <Border Name="PreviewJoin" Margin="0,12,0,0" Background="#353849" CornerRadius="{DynamicResource Radius}" Padding="6"><TextBlock Text="Join" HorizontalAlignment="Center"/></Border>
          </StackPanel>
         </Border>
         <TextBlock Text="{DynamicResource JoinHint}" TextWrapping="Wrap" Style="{StaticResource Muted}" Margin="0,10,0,0"/>
@@ -302,13 +302,13 @@
         </Style>
         <Style x:Key="ToolCard" TargetType="Border">
          <Setter Property="Background" Value="#191B25"/>
-         <Setter Property="CornerRadius" Value="16"/>
+         <Setter Property="CornerRadius" Value="{DynamicResource Radius}"/>
          <Setter Property="Margin" Value="6"/>
          <Setter Property="Padding" Value="15,14,15,12"/>
         </Style>
         <Style x:Key="ToolBadge" TargetType="Border">
          <Setter Property="Background" Value="#28263A"/>
-         <Setter Property="CornerRadius" Value="10"/>
+         <Setter Property="CornerRadius" Value="{DynamicResource Radius}"/>
          <Setter Property="Padding" Value="8,2"/>
          <Setter Property="Margin" Value="0,3,0,0"/>
          <Setter Property="HorizontalAlignment" Value="Left"/>
@@ -512,7 +512,7 @@
   </StackPanel>
  </Border>
  <Popup Name="Progress" PlacementTarget="{Binding ElementName=Shell}" Placement="Center" AllowsTransparency="True" PopupAnimation="Fade">
-  <Border Background="#262736" Padding="32,26" CornerRadius="24" Width="414">
+  <Border Background="#262736" Padding="32,26" CornerRadius="{DynamicResource Radius}" Width="414">
    <StackPanel>
     <Image Source="{DynamicResource BrandIcon}" Height="44" HorizontalAlignment="Left"/>
     <TextBlock Name="Stage" FontSize="20" FontWeight="SemiBold" Margin="0,14" Foreground="White" TextWrapping="Wrap"/>

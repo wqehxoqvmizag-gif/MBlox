@@ -94,6 +94,17 @@ public sealed class PortalTests : IDisposable
         Assert.Equal(0, restored.Profile.Radius);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(12)]
+    [InlineData(24)]
+    public void CornerRadiusPersistsAfterReload(int radius)
+    {
+        var portal = Load();
+        portal.Save(portal.Profile with { Radius = radius });
+        Assert.Equal(radius, Load().Profile.Radius);
+    }
+
     [Fact]
     public void IdenticalCardsCanBeEditedIndependently()
     {

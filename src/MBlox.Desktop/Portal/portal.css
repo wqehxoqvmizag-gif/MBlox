@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-:root{color-scheme:dark;--muted:#a7afbe;--violet:#b6a1ff;--surface:#1b1d27}
+:root{color-scheme:dark;--radius:12px;--muted:#a7afbe;--violet:#b6a1ff;--surface:#1b1d27}
 body{margin:0;background:#101116;color:#edf0f5;font:15px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif;display:flex;height:100vh;gap:22px}
 main,aside,.people{scrollbar-width:thin;scrollbar-color:#414557 transparent}
 main{flex:1;min-width:0;overflow:auto;padding:0 6px 24px 2px}
@@ -12,14 +12,14 @@ strong,small{display:block;white-space:nowrap;overflow:hidden;text-overflow:elli
 small,.empty{color:var(--muted);font-size:13px}
 .empty{white-space:normal}
 button,input{font:inherit;color:inherit;border:0;background:none;min-width:0}
-button{cursor:pointer;padding:0;border-radius:12px}
+button{cursor:pointer;padding:0;border-radius:var(--radius)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--violet);outline-offset:-2px}
 button:hover{color:var(--violet)}
-.soft,form{border-radius:24px;padding:8px 16px;background:#312849;color:#d4c7ff;font-size:14px;font-weight:600;white-space:nowrap}
+.soft,form{border-radius:var(--radius);padding:8px 16px;background:#312849;color:#d4c7ff;font-size:14px;font-weight:600;white-space:nowrap}
 .soft:hover{background:#473965;color:white}
 .refresh{width:36px;font-size:23px}
 .state{justify-content:space-between;flex-wrap:wrap;padding:16px 0 22px;color:var(--muted);border-bottom:1px solid #292c38;margin-bottom:24px}
-.primary{background:var(--violet);color:#181229;padding:10px 18px;font-weight:650;border-radius:24px}
+.primary{background:var(--violet);color:#181229;padding:10px 18px;font-weight:650;border-radius:var(--radius)}
 .people{display:flex;overflow:auto;gap:15px;margin-bottom:24px;padding-bottom:15px}
 .person{flex:0 0 105px;min-width:0;text-align:center}
 .person strong{font-weight:600;font-size:14px}
@@ -39,7 +39,7 @@ footer{gap:4px;color:var(--muted);font-size:13px;margin-top:3px}
 footer small{margin-right:auto}
 footer button{padding:5px;flex-shrink:0}
 .star{color:var(--violet);font-size:17px;padding-left:0}
-.menu{border:1px solid #393e50;background:#222531;border-radius:14px;padding:6px;margin:0;width:160px}
+.menu{border:1px solid #393e50;background:#222531;border-radius:var(--radius);padding:6px;margin:0;width:160px}
 .menu button{display:block;text-align:left;width:100%;padding:8px}
 .menu button:hover,.visit:hover{background:#252834}
 .visit{padding:10px 6px;margin-bottom:4px}
@@ -49,7 +49,7 @@ input{flex:1;padding:6px;font-weight:400}
 .goods{--width:142px}
 .item .art{aspect-ratio:1;border-radius:var(--radius)}
 .avatar-view{display:grid;grid-template-columns:minmax(230px,36%) 1fr;gap:26px;align-items:start}
-.portrait{position:sticky;top:8px;width:100%;aspect-ratio:1;font-size:15px;text-align:center;border-radius:22px;background:#1a1c26}
+.portrait{position:sticky;top:8px;width:100%;aspect-ratio:1;font-size:15px;text-align:center;border-radius:var(--radius);background:#1a1c26}
 .portrait img{position:absolute;inset:0;object-fit:contain}
 .wardrobe{min-width:0}
 .wardrobe h3{margin:0 0 16px;font-weight:600}
@@ -59,12 +59,12 @@ input{flex:1;padding:6px;font-weight:400}
 
 
 .game-art{position:absolute;inset:0}
-.game-icon{position:relative;display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:10px;background:#282536;color:var(--violet);overflow:hidden}
+.game-icon{position:relative;display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:var(--radius);background:#282536;color:var(--violet);overflow:hidden}
 .visit{display:flex;align-items:center;gap:9px}
 .caption{min-width:0}
 .caption small{font-size:12px}
 .caption strong{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25;overflow-wrap:anywhere}
-.bind{font-size:13px;color:var(--muted);max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:5px 0;text-align:left;border-radius:4px}
+.bind{font-size:13px;color:var(--muted);max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:5px 0;text-align:left;border-radius:var(--radius)}
 .presets{margin:24px 0 14px;font-size:20px}
 @media(max-width:760px){.game-icon{flex-basis:34px;height:34px}.visit{padding:9px 0;gap:7px}.caption small{white-space:normal}}
 
@@ -89,7 +89,7 @@ input{flex:1;padding:6px;font-weight:400}
 header:has(.player-search){flex-wrap:wrap}
 .person:hover .art{box-shadow:0 0 0 2px var(--violet)}
 .person{padding-top:3px}
-.server-link{display:flex;align-items:center;gap:7px;margin:7px 0 1px;padding:5px 11px;border-radius:20px;
+.server-link{display:flex;align-items:center;gap:7px;margin:7px 0 1px;padding:5px 11px;border-radius:var(--radius);
   color:var(--violet);background:color-mix(in srgb,var(--violet) 13%,#151420);font-size:13px;font-weight:650}
 .server-link:before{content:"";width:14px;height:5px;border-radius:2px;margin-bottom:7px;
   background:radial-gradient(circle at 3px 50%,#171324 1px,transparent 1.4px),currentColor;
@@ -100,7 +100,7 @@ header:has(.player-search){flex-wrap:wrap}
 .pin{position:absolute;right:2px;top:0;width:27px;height:27px;border-radius:50%;background:#21232e;color:#c3c6d6;font-size:18px}
 .pin[aria-pressed=true],.pin:hover{color:var(--violet);background:#322b49}
 .group-title{color:var(--muted);font-weight:550;font-size:14px;margin:0 0 10px}
-.detail{width:min(590px,94vw);max-height:92vh;padding:22px;border:none;border-radius:22px;
+.detail{width:min(590px,94vw);max-height:92vh;padding:22px;border:none;border-radius:var(--radius);
   color:inherit;background:#1a1c26;box-shadow:0 16px 70px #0007;overflow:auto}
 .detail[open]{display:flex;flex-direction:column;gap:14px}
 .detail::backdrop{background:#07080dc2}

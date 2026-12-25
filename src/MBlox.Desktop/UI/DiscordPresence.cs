@@ -27,32 +27,40 @@ internal sealed record RpcCard(string Details, string State, string? Cover, stri
 internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDisposable
 {
     internal enum Connection { Disabled, Connecting, Connected, Offline }
+    internal enum Health { NotChecked, Checking, Ready, Unavailable }
     internal event Action? ConnectionChanged;
     // One writer owns activity for a PID. A replacement app waits for the old
     // connection to clear before it can advertise; card edits reuse the connection.
-    private sealed class Attempt(string id, object activity) : CancellationTokenSource
+    private sealed class Attempt(string id, object? activity) : CancellationTokenSource
     {
         internal readonly string Id = id;
-        internal volatile object Latest = activity;
+        internal readonly bool ProbeOnly = activity == null;
+        internal volatile object? Latest = activity;
         internal volatile object? Acknowledged;
         internal readonly Channel<bool> Changes = Channel.CreateBounded<bool>(1);
         internal volatile Connection State = Connection.Connecting;
     }
     private readonly object _gate = new();
     private Task _worker = Task.CompletedTask;
+    private bool _workerIsProbe;
     private volatile Attempt? _active;
-    internal Connection Status => _active?.State ?? Connection.Disabled;
+    private (string Id, Health Result)? _lastProbe;
+    internal Connection Status => _active is { ProbeOnly:false } attempt ? attempt.State : Connection.Disabled;
+    internal Health HealthStatus(string? id)
+    {
+        lock (_gate) return _lastProbe is { } result && result.Id == id ? result.Result : Health.NotChecked;
+    }
     internal bool CurrentActivityAcknowledged
     {
         get
         {
             var attempt = _active;
-            return attempt is { State:Connection.Connected } && ReferenceEquals(attempt.Latest, attempt.Acknowledged);
+            return attempt is { ProbeOnly:false, State:Connection.Connected } && ReferenceEquals(attempt.Latest, attempt.Acknowledged);
         }
     }
     internal bool FinishingPublication
     {
-        get { lock (_gate) return _active == null && !_worker.IsCompleted; }
+        get { lock (_gate) return _active == null && !_workerIsProbe && !_worker.IsCompleted; }
     }
 
     internal static (string Game, string Transport, string Join) Diagnose(RpcOptions? saved, string? id,
@@ -113,12 +121,19 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
             playing && options.Timer ? started.ToUnixTimeSeconds() : null, join);
     }
 
-    public void Set(string clientId, object activity)
+    public void Set(string clientId, object activity) => Start(clientId, activity, restart:false);
+
+    // Without a confirmed game this is a single READY handshake, not a publication.
+    internal void Reconnect(string clientId, object? activity) => Start(clientId, activity, restart:true);
+
+    private void Start(string clientId, object? activity, bool restart)
     {
         if (!ValidId(clientId)) { Clear(); return; }
         lock (_gate)
         {
-            if (_active is { } current && current.Id == clientId)
+            if (_active is { ProbeOnly:true } probe && probe.Id == clientId && activity == null) return;
+            _lastProbe = activity == null ? (clientId, Health.Checking) : null;
+            if (!restart && _active is { ProbeOnly:false } current && current.Id == clientId)
             {
                 current.Latest = activity;
                 current.Changes.Writer.TryWrite(true); // Coalesce metadata changes during an ACK.
@@ -127,10 +142,23 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
             {
                 var previous = StopLocked();
                 var attempt = _active = new Attempt(clientId, activity);
-                _worker = Task.Run(async () => { await previous; await RunAsync(attempt); });
+                _workerIsProbe = attempt.ProbeOnly;
+                _worker = Task.Run(async () =>
+                {
+                    // A failed previous worker must never poison the serialized restart chain.
+                    try { await previous; }
+                    catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Discord worker: {0}", ex.GetType().Name); }
+                    await RunAsync(attempt);
+                });
             }
         }
-        ConnectionChanged?.Invoke();
+        NotifyChanged();
+    }
+
+    private void NotifyChanged()
+    {
+        try { ConnectionChanged?.Invoke(); }
+        catch (InvalidOperationException) { } // subscriber's dispatcher is shutting down
     }
 
     private Task StopLocked()
@@ -147,8 +175,9 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
         {
             if (state != Connection.Connected) source.Acknowledged = null;
             source.State = state;
-            if (_active == source) ConnectionChanged?.Invoke();
+            if (_active == source) NotifyChanged();
         }
+        bool ready = false;
         var token = source.Token;
         try
         {
@@ -164,7 +193,8 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
                             PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
                         try { await pipe.ConnectAsync(100, token); }
                         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException) { continue; }
-                        await SessionAsync(pipe, source.Id, () => source.Latest, source.Changes.Reader, token, activity =>
+                        if (source.ProbeOnly) ready = await ProbeAsync(pipe, source.Id, token);
+                        else await SessionAsync(pipe, source.Id, () => source.Latest, source.Changes.Reader, token, activity =>
                         {
                             source.Acknowledged = activity;
                             Report(Connection.Connected);
@@ -173,7 +203,7 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
                     }
                 }
                 catch (Exception ex) when (TransportError(ex)) { }
-                if (token.IsCancellationRequested) break;
+                if (source.ProbeOnly || token.IsCancellationRequested) break;
                 Report(Connection.Offline);
                 await Task.Delay(TimeSpan.FromSeconds(5), token);
             }
@@ -181,22 +211,36 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally
         {
+            bool finished = false;
             lock (_gate)
             {
-                if (_active == source) _active = null;
+                if (_active == source)
+                {
+                    _active = null;
+                    if (source.ProbeOnly) _lastProbe = (source.Id, ready ? Health.Ready : Health.Unavailable);
+                    finished = true;
+                }
                 source.Dispose();
             }
+            if (finished) NotifyChanged();
         }
     }
 
     private static bool TransportError(Exception ex) => ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException
-        or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception;
+        or InvalidOperationException or OperationCanceledException or NotSupportedException or System.ComponentModel.Win32Exception;
 
     internal static Task CommunicateAsync(Stream pipe, string id, object activity, CancellationToken token, Action? connected = null) =>
         SessionAsync(pipe, id, () => activity, null, token, _ => connected?.Invoke());
 
-    private static async Task SessionAsync(Stream pipe, string id, Func<object> latest, ChannelReader<bool>? changes,
-        CancellationToken stop, Action<object>? acknowledged)
+    internal static async Task<bool> ProbeAsync(Stream pipe, string id, CancellationToken token)
+    {
+        bool ready = false;
+        await SessionAsync(pipe, id, () => null, null, token, null, () => ready = true);
+        return ready;
+    }
+
+    private static async Task SessionAsync(Stream pipe, string id, Func<object?> latest, ChannelReader<bool>? changes,
+        CancellationToken stop, Action<object>? acknowledged, Action? ready = null)
     {
         // Keep a single pending frame read, even when stop interrupts a wait. The
         // clear ACK may follow an old SET ACK or a partly received PING on this pipe.
@@ -243,13 +287,16 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
                 await WriteAsync(pipe, 0, JsonSerializer.SerializeToUtf8Bytes(new { v = 1, client_id = id }), handshake.Token);
                 if (!await Response(null, handshake.Token)) return;
             }
+            stop.ThrowIfCancellationRequested();
+            ready?.Invoke();
+            if (latest() == null) return; // health probe never sends SET_ACTIVITY or CLEAR
             object? previous = null;
             while (true)
             {
                 stop.ThrowIfCancellationRequested();
                 while (changes?.TryRead(out _) == true) { }
                 var activity = latest();
-                if (!ReferenceEquals(activity, previous))
+                if (activity != null && !ReferenceEquals(activity, previous))
                 {
                     using var ack = CancellationTokenSource.CreateLinkedTokenSource(stop);
                     ack.CancelAfter(TimeSpan.FromSeconds(5));
@@ -325,22 +372,33 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
         await stream.WriteAsync(frame, token);
     }
 
-    internal void Clear()
+    internal void Clear(string? preserveProbeFor = null)
     {
+        bool changed;
         lock (_gate)
         {
-            if (_active == null) return;
-            StopLocked();
+            changed = _lastProbe is { } result && result.Id != preserveProbeFor;
+            if (changed) _lastProbe = null;
+            if (_active != null && (!_active.ProbeOnly || _active.Id != preserveProbeFor))
+            {
+                StopLocked();
+                changed = true;
+            }
         }
-        ConnectionChanged?.Invoke();
+        if (changed) NotifyChanged();
     }
 
     public void Dispose()
     {
         Task stopped;
-        lock (_gate) stopped = StopLocked();
+        lock (_gate)
+        {
+            _lastProbe = null;
+            stopped = StopLocked();
+        }
         // On application exit the thread pool may stop immediately. Give the
         // worker one bounded chance to receive Discord's clear acknowledgement.
-        stopped.Wait(TimeSpan.FromMilliseconds(1250));
+        try { stopped.Wait(TimeSpan.FromMilliseconds(1250)); }
+        catch (AggregateException ex) { System.Diagnostics.Trace.TraceWarning("Discord shutdown: {0}", ex.InnerException?.GetType().Name); }
     }
 }

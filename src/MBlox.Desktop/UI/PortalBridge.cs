@@ -287,6 +287,7 @@ public partial class LaunchWindow
         switch (command.Action)
         {
             case "login": AccountAction(false); return;
+            case "activity" when _page == 0: PublishActivity(); return;
             case "filterFriends" when _page == 0 && _sessionData is { UserId: > 0 } owner:
                 TryFile(() => _portal.Save(_portal.Profile.ToggleFavoritesFilter(owner.UserId)));
                 return;

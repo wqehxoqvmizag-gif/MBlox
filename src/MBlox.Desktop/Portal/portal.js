@@ -274,7 +274,153 @@ function draw(canvas, card) {
     if ((seed&9)===1) face('#ffffff88',[[x,y-h-14],[x+27,y-h],[x,y-h+14],[x-27,y-h]]);
   }
 }
+// Read-only playtime dashboard. Date buckets come from Core, split in the PC's
+// local time zone; this panel does not recompute or estimate game sessions.
+const activityDialog = node(document.body, 'dialog', 'activity-dialog');
+activityDialog.setAttribute('aria-labelledby', 'activityTitle');
+let activityMonth;
+const activityLocale = () => document.documentElement.lang === 'en' ? 'en-US' : 'ru-RU';
+function activityDuration(seconds) {
+  const format = (n, unit) => new Intl.NumberFormat(activityLocale(), {style:'unit',unit,unitDisplay:'short'}).format(n);
+  const minutes = Math.floor(seconds/60);
+  if (!minutes) return seconds > 0 ? '<'+format(1,'minute') : format(0,'minute');
+  const hours = Math.floor(minutes/60), rest = minutes%60;
+  return hours ? format(hours,'hour') + (rest ? ' '+format(rest,'minute') : '') : format(rest,'minute');
+}
+function activityDate(date) {
+  return new Date(date+'T00:00:00Z');
+}
+function shiftActivityMonth(month, step) {
+  const date = activityDate(month+'-01');
+  date.setUTCMonth(date.getUTCMonth()+step);
+  return date.toISOString().slice(0,7);
+}
+function activityButton(parent, text, label, action, cls='activity-control') {
+  const b = node(parent,'button',cls,text);
+  b.title = label;
+  b.setAttribute('aria-label',label);
+  b.onclick=action;
+  return b;
+}
+function showActivity(data) {
+  const wasOpen = activityDialog.open;
+  if (!wasOpen) activityMonth = data.CurrentDay?.slice(0,7);
+  const before = wasOpen ? activityDialog.scrollTop : 0;
+  activityDialog.replaceChildren();
+  const bar=heading(activityDialog,tr('Игровая активность'));
+  bar.querySelector('h2').id='activityTitle';
+  activityButton(bar,'↻',tr('Обновить'),()=>send('activity'));
+  activityButton(bar,'×',tr('Закрыть'),()=>activityDialog.close());
+  node(activityDialog,'div','activity-subtitle',tr('Только локальная история этого ПК. Время считается для подтверждённых игровых сессий, пока M|B работает. После полного закрытия M|B время не учитывается.'));
+  if (data.Error) node(activityDialog,'div','activity-empty',tr('Не удалось загрузить локальную историю.'));
+  else {
+    const locale=activityLocale(), lastMonth=data.CurrentDay.slice(0,7);
+    const firstMonth=(data.Days.find(d=>d.Seconds>0)?.Day || data.CurrentDay).slice(0,7);
+    if (!activityMonth || activityMonth<firstMonth || activityMonth>lastMonth) activityMonth=lastMonth;
+    const days=new Map(data.Days.map(d=>[d.Day,d.Seconds]));
+    const stats=node(activityDialog,'div','activity-metrics');
+    function metric(label, seconds) {
+      const tile=node(stats,'div','activity-metric');
+      node(tile,'small','',label);
+      return node(tile,'strong','',activityDuration(seconds));
+    }
+    metric(tr('Сегодня'),data.Today);
+    const monthTotal=metric(tr('За месяц'),0);
+    metric(tr('Всего записано'),data.Total);
+
+    const columns=node(activityDialog,'div','activity-columns');
+    const calendar=node(columns,'section','activity-section');
+    node(calendar,'h3','',tr('Календарь игр'));
+    const controls=node(calendar,'div','activity-month');
+    const previous=activityButton(controls,'‹',tr('Предыдущий месяц'),()=>{
+      activityMonth=shiftActivityMonth(activityMonth,-1); renderMonth();
+    });
+    const label=node(controls,'strong');
+    const next=activityButton(controls,'›',tr('Следующий месяц'),()=>{
+      activityMonth=shiftActivityMonth(activityMonth,1); renderMonth();
+    });
+    const table=node(calendar,'table','activity-calendar');
+    table.setAttribute('aria-label',tr('Календарь игр'));
+    const week=node(node(table,'thead'),'tr');
+    const weekday=new Intl.DateTimeFormat(locale,{weekday:'short',timeZone:'UTC'});
+    for(let i=0;i<7;i++) node(week,'th','',weekday.format(new Date(Date.UTC(2024,0,i+1))));
+    const weeks=node(table,'tbody');
+    const legend=node(calendar,'div','activity-legend');
+    node(legend,'span','',tr('Меньше'));
+    for (let i=0;i<5;i++) {
+      const swatch=node(legend,'span','activity-swatch level-'+i);
+      swatch.title=i===0?tr('Нет игры'):activityDuration([0,1,1800,3600,10800][i]);
+      swatch.setAttribute('aria-hidden','true');
+    }
+    node(legend,'span','',tr('Больше'));
+    node(calendar,'div','activity-caption',tr('Календарь охватывает последние 366 дней.'));
+
+    function renderMonth() {
+      const first=activityDate(activityMonth+'-01');
+      const monthFormat=new Intl.DateTimeFormat(locale,{month:'long',year:'numeric',timeZone:'UTC'});
+      const dayFormat=new Intl.DateTimeFormat(locale,{dateStyle:'long',timeZone:'UTC'});
+      label.textContent=monthFormat.format(first);
+      previous.disabled=activityMonth<=firstMonth;
+      next.disabled=activityMonth>=lastMonth;
+      monthTotal.textContent=activityDuration([...days].filter(([d])=>d.startsWith(activityMonth)).reduce((n,[,seconds])=>n+seconds,0));
+      weeks.replaceChildren();
+      const offset=(first.getUTCDay()+6)%7;
+      const after=activityDate(shiftActivityMonth(activityMonth,1)+'-01');
+      const count=Math.round((after-first)/86400000);
+      for (let slot=0;slot<Math.ceil((offset+count)/7)*7;slot++) {
+        const row=slot%7===0?node(weeks,'tr'):weeks.lastElementChild;
+        const day=slot-offset+1;
+        if (day<1||day>count) { node(row,'td','activity-invisible'); continue; }
+        const key=activityMonth+'-'+String(day).padStart(2,'0');
+        const seconds=days.get(key)||0;
+        const level=seconds>=10800?4:seconds>=3600?3:seconds>=1800?2:seconds>0?1:0;
+        const cell=node(row,'td','activity-day level-'+level+(key===data.CurrentDay?' today':'')+(key>data.CurrentDay?' future':''));
+        const description=dayFormat.format(activityDate(key)) + ' · ' + (seconds?activityDuration(seconds):tr('Нет игры'));
+        cell.title=description;
+        cell.setAttribute('aria-label',description);
+        node(cell,'span','',String(day));
+        if (seconds) node(cell,'small','',activityDuration(seconds));
+      }
+    }
+    renderMonth();
+
+    const games=node(columns,'section','activity-section');
+    node(games,'h3','',tr('Топ режимов по времени'));
+    if (!data.Games.length) node(games,'div','activity-empty',tr('Пока нет записанного игрового времени. Запусти игру через M|B и оставь лаунчер работающим.'));
+    const maximum=data.Games[0]?.Seconds||1;
+    data.Games.forEach((g,i)=>{
+      const row=node(games,'div','activity-ranked');
+      node(row,'span','activity-rank',String(i+1));
+      const info=node(row,'div','activity-game');
+      node(info,'strong','',g.Name).title=g.Name;
+      node(info,'small','',tr('Сеансов')+' '+g.Sessions);
+      const track=node(info,'div','activity-track');
+      node(track,'div').style.width=Math.min(100,100*g.Seconds/maximum)+'%';
+      node(row,'span','activity-value',activityDuration(g.Seconds));
+    });
+
+    const recent=node(activityDialog,'section','activity-section activity-sessions');
+    node(recent,'h3','',tr('Последние 50 сеансов'));
+    if (!data.Recent.length) node(recent,'div','activity-empty',tr('Сеансы появятся здесь после подтверждения игрового времени.'));
+    const list=node(recent,'div','activity-list');
+    const timeFormat=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'});
+    data.Recent.forEach(g=>{
+      const row=node(list,'div','activity-visit');
+      const info=node(row,'div');
+      node(info,'strong','',g.Name).title=g.Name;
+      node(info,'small','',timeFormat.format(new Date(g.StartedUtc)));
+      node(row,'span','activity-value',activityDuration(g.Seconds));
+    });
+    node(activityDialog,'div','activity-caption',tr('Сеансы до включения учёта отсутствуют. Текущая игра может отображаться по последнему измеренному времени.'));
+  }
+  if (!wasOpen) activityDialog.showModal();
+  else activityDialog.scrollTop=before;
+}
 window.chrome.webview.addEventListener('message', ({data}) => {
+  if (data.Activity !== undefined) {
+    if (revision === data.Revision && current === 0 && !detail.open) showActivity(data.Activity);
+    return;
+  }
   if (data.Copied !== undefined) {
     if (data.Revision === revision) {
       const copy=detail.querySelector('[data-key="link'+data.Copied+'"]');
@@ -322,6 +468,7 @@ window.chrome.webview.addEventListener('message', ({data}) => {
     }
     session(main,s,page,data.Pins || [],data.OnlyFavorites);
     heading(side, tr('Недавние'));
+    button(side,tr('Активность и время'),'activity',-1,'activity-open');
     if (data.RecentError) node(side,'small','empty',data.RecentError);
     else if (!data.History.length) node(side,'small','empty',data.GamesLoading?tr('Загружаем…'):tr('Пока нет запусков.'));
     data.History.forEach((visit,i) => {
@@ -349,6 +496,7 @@ window.chrome.webview.addEventListener('message', ({data}) => {
     }
     else session(main,s,page);
   }
+  if ((page !== 0 || data.Panel || !same) && activityDialog.open) activityDialog.close();
   showPanel(data.Panel);
   pictures(data.Pictures);
   if (!same) {main.scrollTop=0; side.scrollTop=0;}

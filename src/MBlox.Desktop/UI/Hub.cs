@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using MBlox.Core.Sessions;
 using MBlox.Desktop.Windows;
 using Forms = System.Windows.Forms;
 
@@ -86,6 +87,8 @@ public partial class LaunchWindow
         Closed += (_,_) =>
         {
             _joinCheck?.Cancel();
+            // The final checkpoint ends at the last confirmed poll, not app close time.
+            _gameHistory.Finish();
             _watch?.Close();
             _playerTimer.Stop();
             _discord.Dispose();
@@ -233,6 +236,20 @@ public partial class LaunchWindow
             _model.PropertyChanged -= Changed;
         }
     }
+    private readonly GameSessionTracker _gameHistory = new(new GameSessionStore(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MBlox", "sessions.json")));
+
+    private IReadOnlyList<GameSession> ReadGameSessions() => _gameHistory.Read();
+
+    private string? ObservedGameName(PlayerGameWatch watch)
+    {
+        if (watch.ObservedPlace is not long id) return null;
+        var key = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (_games.Games.TryGetValue(key, out var game)) return game.Name;
+        // Don't infer a private browser destination, portal account or metadata from a URI.
+        return _playing?.Id == key && _playing.Name != "Roblox" ? _playing.Name : null;
+    }
+
     private readonly DiscordPresence _discord = new();
     private readonly System.Windows.Threading.DispatcherTimer _playerTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private PlayerGameWatch? _watch, _observedPlayer, _polling;
@@ -276,12 +293,13 @@ public partial class LaunchWindow
         _polling = watch;
         try
         {
-            await Task.Run(watch.Poll);
+            bool available = await Task.Run(watch.Poll);
             if (_closed || _watch != watch) return;
             if (watch.Ended || !watch.Process.Alive() || !_seenJoined && !watch.Joined && DateTimeOffset.UtcNow - _waitingSince > TimeSpan.FromSeconds(60))
             { EndPlaying(); return; }
             if (!watch.Joined)
             {
+                _gameHistory.Finish();
                 if (_seenJoined) // same process may be reconnecting; never show the old server
                 {
                     _seenJoined = false; _publicServer = false; _observedJob = null;
@@ -291,8 +309,10 @@ public partial class LaunchWindow
                 }
                 return;
             }
+            var observed = DateTimeOffset.UtcNow;
+            _gameHistory.Observe(watch, ObservedGameName(watch), observed, available);
             bool first = !_seenJoined;
-            if (first) { _seenJoined = true; _started = DateTimeOffset.UtcNow; }
+            if (first) { _seenJoined = true; _started = observed; }
             bool changedJob = _playing != null && watch.Instance is { } current && _observedJob != current;
             if (changedJob && watch.Instance is { } exact)
             {
@@ -321,6 +341,7 @@ public partial class LaunchWindow
         _watch = null;
         _playerTimer.Stop();
         PublishPresence(); // queue CLEAR before any slow window/WebView restoration
+        _gameHistory.Finish();
         if (_inTray) ReleaseReader();
         if (restore) RestoreWindow();
     }
@@ -344,6 +365,7 @@ public partial class LaunchWindow
         if (watch == null || !watch.Process.Alive()) { watch?.Close(); return; }
         _joinCheck?.Cancel();
         _joinCheck = null;
+        _gameHistory.Finish();
         _watch?.Close();
         _watch = watch;
         _browserGame = browser;

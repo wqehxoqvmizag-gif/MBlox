@@ -375,6 +375,135 @@ public sealed class DiscordPresenceTests
         Assert.Equal(DiscordPresence.Connection.Disabled, presence.Status);
     }
 
+    [Theory]
+    [InlineData("READY", true)]
+    [InlineData("ERROR", false)]
+    public async Task IdleProbeFramesNeverPublishOrClearActivity(string response, bool ready)
+    {
+        // Only memory streams: exercise the exact production probe protocol without local sockets.
+        using var incoming = new MemoryStream();
+        using var outgoing = new MemoryStream();
+        var ct = CancellationToken.None;
+        await SendPacket(incoming, 3, new { ping = 54 }, ct);
+        await SendPacket(incoming, 1, new { evt = response }, ct);
+        incoming.Position = 0;
+        using var pipe = new MemoryPipe(incoming, outgoing);
+        Assert.Equal(ready, await DiscordPresence.ProbeAsync(pipe, DiscordPresence.DefaultId, ct));
+        outgoing.Position = 0;
+        var hello = await ReadPacket(outgoing, ct);
+        Assert.Equal(0, hello.Op);
+        Assert.Equal(DiscordPresence.DefaultId, hello.Body.GetProperty("client_id").GetString());
+        var pong = await ReadPacket(outgoing, ct);
+        Assert.Equal(4, pong.Op);
+        Assert.Equal(54, pong.Body.GetProperty("ping").GetInt32());
+        Assert.Equal(outgoing.Length, outgoing.Position); // no extra SET_ACTIVITY or CLEAR frames
+    }
+
+    private sealed class MemoryPipe(Stream input, Stream output) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => input.Read(buffer, offset, count);
+        public override void Write(byte[] buffer, int offset, int count) => output.Write(buffer, offset, count);
+        public override void Flush() => output.Flush();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IdleReconnectProbesReadyWithoutAnyActivity(bool respondsReady)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var ct = limit.Token;
+        var prefix = $"mblox-health-{Guid.NewGuid():N}-";
+        using var server = new NamedPipeServerStream(prefix + "0", PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var presence = new DiscordPresence(prefix);
+        string app = DiscordPresence.DefaultId;
+        var finished = new TaskCompletionSource<DiscordPresence.Health>(TaskCreationOptions.RunContinuationsAsynchronously);
+        presence.ConnectionChanged += () =>
+        {
+            var state = presence.HealthStatus(app);
+            if (state is DiscordPresence.Health.Ready or DiscordPresence.Health.Unavailable) finished.TrySetResult(state);
+        };
+        var accept = server.WaitForConnectionAsync(ct);
+        presence.Reconnect(app, null);
+        await accept;
+        Assert.Equal(0, (await ReadPacket(server, ct)).Op);
+        presence.Clear(app); // idle refresh does not cancel the user's explicit check
+        Assert.Equal(DiscordPresence.Health.Checking, presence.HealthStatus(app));
+        Assert.Equal(DiscordPresence.Connection.Disabled, presence.Status);
+        await SendPacket(server, 1, new { evt = respondsReady ? "READY" : "ERROR" }, ct);
+        Assert.Equal(0, await server.ReadAsync(new byte[8], ct)); // EOF: no SET_ACTIVITY or CLEAR sent
+        var result = await finished.Task.WaitAsync(ct);
+        Assert.Equal(respondsReady ? DiscordPresence.Health.Ready : DiscordPresence.Health.Unavailable, result);
+        Assert.Equal(result, presence.HealthStatus(app));
+        Assert.False(presence.CurrentActivityAcknowledged);
+        Assert.Equal(DiscordPresence.Connection.Disabled, presence.Status);
+        Assert.Equal(DiscordPresence.Health.NotChecked, presence.HealthStatus("123456789012345678"));
+        presence.Clear(); // disabling RPC clears even the historical health result
+        Assert.Equal(DiscordPresence.Health.NotChecked, presence.HealthStatus(app));
+    }
+
+    [Fact]
+    public async Task DisablingRpcCancelsInFlightHealthProbe()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var ct = limit.Token;
+        var prefix = $"mblox-healthcancel-{Guid.NewGuid():N}-";
+        using var server = new NamedPipeServerStream(prefix + "0", PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var presence = new DiscordPresence(prefix);
+        var accept = server.WaitForConnectionAsync(ct);
+        presence.Reconnect(DiscordPresence.DefaultId, null);
+        await accept;
+        Assert.Equal(0, (await ReadPacket(server, ct)).Op);
+        presence.Clear();
+        Assert.Equal(0, await server.ReadAsync(new byte[8], ct));
+        Assert.Equal(DiscordPresence.Health.NotChecked, presence.HealthStatus(DiscordPresence.DefaultId));
+        Assert.False(presence.CurrentActivityAcknowledged);
+    }
+
+    [Fact]
+    public async Task ManualReconnectClearsOldConnectionBeforeRepublishing()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var ct = limit.Token;
+        var prefix = $"mblox-reconnect-{Guid.NewGuid():N}-";
+        using var first = new NamedPipeServerStream(prefix + "0", PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var presence = new DiscordPresence(prefix);
+        var one = first.WaitForConnectionAsync(ct);
+        presence.Set(DiscordPresence.DefaultId, new { details = "A" });
+        await one;
+        Assert.Equal(0, (await ReadPacket(first, ct)).Op);
+        await SendPacket(first, 1, new { evt = "READY" }, ct);
+        var initial = (await ReadPacket(first, ct)).Body;
+        await SendPacket(first, 1, new { cmd = "SET_ACTIVITY", nonce = initial.GetProperty("nonce").GetString() }, ct);
+        while (!presence.CurrentActivityAcknowledged) await Task.Delay(10, ct);
+        using var second = new NamedPipeServerStream(prefix + "0", PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var two = second.WaitForConnectionAsync(ct);
+        presence.Reconnect(DiscordPresence.DefaultId, new { details = "B" });
+        Assert.False(presence.CurrentActivityAcknowledged);
+        var clear = (await ReadPacket(first, ct)).Body;
+        Assert.False(clear.GetProperty("args").TryGetProperty("activity", out _));
+        Assert.False(two.IsCompleted);
+        await SendPacket(first, 1, new { cmd = "SET_ACTIVITY", nonce = clear.GetProperty("nonce").GetString() }, ct);
+        await two;
+        Assert.Equal(0, (await ReadPacket(second, ct)).Op);
+        await SendPacket(second, 1, new { evt = "READY" }, ct);
+        var replacement = (await ReadPacket(second, ct)).Body;
+        Assert.Equal("B", replacement.GetProperty("args").GetProperty("activity").GetProperty("details").GetString());
+        Assert.False(presence.CurrentActivityAcknowledged);
+        await SendPacket(second, 1, new { cmd = "SET_ACTIVITY", nonce = replacement.GetProperty("nonce").GetString() }, ct);
+        while (!presence.CurrentActivityAcknowledged) await Task.Delay(10, ct);
+        presence.Clear();
+        var last = (await ReadPacket(second, ct)).Body;
+        await SendPacket(second, 1, new { cmd = "SET_ACTIVITY", nonce = last.GetProperty("nonce").GetString() }, ct);
+    }
+
     [Fact]
     public void LauncherHasNoGameLinkOrTimer()
     {

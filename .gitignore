@@ -71,6 +71,10 @@ GameFlags/
 Profiles/
 Backups/
 Sessions/
+# Include only compiled sources in the core session namespace.
+!src/MBlox.Core/Sessions/
+src/MBlox.Core/Sessions/*
+!src/MBlox.Core/Sessions/*.cs
 WebPortal/
 WebView2/
 *.WebView2/

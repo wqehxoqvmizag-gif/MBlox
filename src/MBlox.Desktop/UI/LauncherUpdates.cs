@@ -25,6 +25,8 @@ public partial class LaunchWindow
     private ReleasePackage? _offer;
     private VerifiedInstaller? _verified;
     private byte[]? _publicKey;
+    private readonly UpdateNotice _notice = new();
+    private UpdateOfferWindow? _noticeWindow;
 
     private static bool IsInstalledCopy()
     {
@@ -38,6 +40,10 @@ public partial class LaunchWindow
     private void InitializeUpdates()
     {
         InstalledVersion.Text = $"M|B   {CurrentVersion.ToString(3)}";
+        Activated += (_, _) => QueueUpdateNotice();
+        Shell.IsEnabledChanged += (_, _) => QueueUpdateNotice();
+        IsVisibleChanged += (_, _) => OnUpdateVisibilityChanged();
+        StateChanged += (_, _) => OnUpdateVisibilityChanged();
         Closed += (_, _) =>
         {
             _updateLifetime.Cancel();
@@ -47,12 +53,48 @@ public partial class LaunchWindow
         _ = CheckUpdatesAsync();
     }
 
-    private async void ManualCheck(object sender, RoutedEventArgs e) => await CheckUpdatesAsync();
+    private async void ManualCheck(object sender, RoutedEventArgs e) => await CheckUpdatesAsync(manual: true);
+
+    private bool UpdateOwnerVisible => !_inTray && IsVisible && WindowState != WindowState.Minimized;
+
+    private void OnUpdateVisibilityChanged()
+    {
+        if (!UpdateOwnerVisible) _noticeWindow?.Close();
+        else QueueUpdateNotice();
+    }
+
+    private void QueueUpdateNotice()
+    {
+        if (_closed || _notice.Pending == null) return;
+        // Activation and tray restoration can occur in either order. Check the final foreground
+        // state on the dispatcher; an offer never activates a hidden or background launcher.
+        _ = Dispatcher.InvokeAsync(ShowUpdateNotice, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private void ShowUpdateNotice()
+    {
+        var offer = _offer;
+        if (_closed || _noticeWindow != null || offer == null || _transfer != null || _verified != null ||
+            !_notice.TryShow(offer.Version, UpdateOwnerVisible && IsActive && IsEnabled && !_busy && Shell.IsEnabled)) return;
+        var dialog = new UpdateOfferWindow(CurrentVersion, offer.Version) { Owner = this };
+        _noticeWindow = dialog;
+        bool? download;
+        try { download = dialog.ShowDialog(); }
+        finally { _noticeWindow = null; }
+        if (_closed || _offer != offer) return;
+        if (!UpdateOwnerVisible)
+        {
+            _notice.Set(offer.Version, manual: true); // hidden by the launcher, not deferred by the user
+            return;
+        }
+        if (download == true) AcceptUpdate(UpdateAction, new RoutedEventArgs());
+        else DeferUpdate(UpdateLater, new RoutedEventArgs());
+    }
 
     private void ShowRateLimit(TextBlock target, DateTimeOffset until) =>
         target.Text = string.Format((string)FindResource("UpdateRateLimited"), until.ToLocalTime());
 
-    private async Task CheckUpdatesAsync()
+    private async Task CheckUpdatesAsync(bool manual = false)
     {
         if (!UpdateCheck.IsEnabled) return;
         if (_updates.RetryAt is DateTimeOffset until)
@@ -61,6 +103,7 @@ public partial class LaunchWindow
             return;
         }
         UpdateCheck.IsEnabled = false;
+        _notice.Set(null);
         UpdateCard.Visibility = Visibility.Collapsed;
         UpdateStatus.SetResourceReference(TextBlock.TextProperty, "UpdateChecking");
         var token = _updateLifetime.Token;
@@ -91,6 +134,8 @@ public partial class LaunchWindow
             if (_offer.Notes.Length == 0) UpdateNotes.SetResourceReference(TextBlock.TextProperty, "UpdateNoNotes");
             else UpdateNotes.Text = _offer.Notes;
             UpdateCard.Visibility = Visibility.Visible;
+            _notice.Set(_offer.Version, manual);
+            QueueUpdateNotice();
         }
         catch (UpdateRateLimitException ex)
         {
@@ -106,6 +151,7 @@ public partial class LaunchWindow
 
     private void DeferUpdate(object sender, RoutedEventArgs e)
     {
+        _notice.Set(null);
         _transfer?.Cancel();
         _verified?.Dispose();
         _verified = null;
@@ -118,6 +164,7 @@ public partial class LaunchWindow
     private async void AcceptUpdate(object sender, RoutedEventArgs e)
     {
         if (_busy || _closed || _transfer != null || _offer == null || _publicKey == null) return;
+        _notice.Set(null);
         if (_verified != null)
         {
             try

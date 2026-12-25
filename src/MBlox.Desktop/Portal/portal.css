@@ -122,3 +122,62 @@ header:has(.player-search){flex-wrap:wrap}
 .detail button:disabled{opacity:.42;cursor:default}
 .notice{color:var(--muted)}
 @media(max-width:480px){.instance{gap:7px}.detail{padding:14px}.copy-link{font-size:12px}}
+
+
+/* Local game time: calendar and ranking share the established dark portal theme. */
+.activity-open{width:100%;margin:0 0 12px;padding:10px 12px;text-align:left;background:color-mix(in srgb,var(--violet) 16%,var(--surface));color:var(--violet);font-size:13px;font-weight:650}
+.activity-open:after{content:"→";float:right}
+.activity-open:hover,.activity-control:hover{background:color-mix(in srgb,var(--violet) 23%,var(--surface))}
+.activity-dialog{width:min(920px,95vw);max-height:92vh;padding:24px;border:1px solid #333544;border-radius:var(--radius);background:#161820;color:inherit;box-shadow:0 16px 70px #0008;overflow:auto;scrollbar-width:thin;scrollbar-color:#414557 transparent}
+.activity-dialog::backdrop{background:#07080dc7}
+.activity-dialog header{margin:0 0 8px}
+.activity-dialog h2{font-size:24px}
+.activity-dialog h3{margin:0 0 14px;font-size:16px;font-weight:600;letter-spacing:-.15px}
+.activity-subtitle,.activity-caption{color:var(--muted);font-size:13px;line-height:1.55}
+.activity-subtitle{margin-bottom:20px;max-width:760px}
+.activity-caption{margin-top:12px}
+.activity-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.activity-metric{background:#20232e;border:1px solid #292c38;border-radius:var(--radius);padding:14px 16px;min-width:0}
+.activity-metric small{white-space:normal;margin-bottom:7px}
+.activity-metric strong{font:650 clamp(20px,3vw,29px)/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.45px;font-variant-numeric:tabular-nums;color:#f1eefc;white-space:normal}
+.activity-columns{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:14px;align-items:start}
+.activity-section{background:#1b1d27;border:1px solid #2b2e3b;border-radius:var(--radius);padding:16px;min-width:0}
+.activity-month{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:9px}
+.activity-month strong{text-transform:capitalize;font-size:14px;text-align:center;flex:1}
+.activity-control{width:34px;height:34px;background:#272a36;color:var(--violet);font:500 22px/1 "Segoe UI",sans-serif;flex:0 0 auto}
+.activity-control:disabled{opacity:.32;cursor:default}
+.activity-calendar{width:100%;table-layout:fixed;border-spacing:4px;}
+.activity-calendar th{font-weight:500;color:var(--muted);font-size:11px;text-align:left;padding:2px 6px;text-transform:capitalize}
+.activity-calendar td{border-radius:calc(var(--radius) * .55);height:46px;vertical-align:top}
+.activity-day{padding:5px 5px 4px;color:#edebf6}
+.activity-day>span{display:block;font:600 12px/1.2 "Segoe UI",sans-serif}
+.activity-day small{font-size:10px;color:inherit;margin-top:3px;white-space:normal;line-height:1.1;overflow:visible}
+.level-0{background:#252833}
+.level-1{background:color-mix(in srgb,var(--violet) 24%,#20212d)}
+.level-2{background:color-mix(in srgb,var(--violet) 42%,#20212d)}
+.level-3{background:color-mix(in srgb,var(--violet) 66%,#20212d);color:#161420}
+.level-4{background:var(--violet);color:#161420}
+.activity-day.today{outline:2px solid var(--violet);outline-offset:-1px}
+.activity-day.future{opacity:.45}
+.activity-legend{display:flex;justify-content:flex-end;align-items:center;gap:3px;margin-top:6px;color:var(--muted);font-size:11px}
+.activity-legend>span:first-child{margin-right:4px}
+.activity-legend>span:last-child{margin-left:4px}
+.activity-swatch{display:block;height:11px;width:11px;border-radius:3px}
+.activity-ranked,.activity-visit{display:flex;gap:10px;align-items:center;padding:11px 0;border-top:1px solid #2e303d}
+.activity-ranked:first-of-type,.activity-visit:first-child{border-top:0}
+.activity-rank{min-width:18px;color:var(--violet);font-size:12px;text-align:center;font-variant-numeric:tabular-nums}
+.activity-game,.activity-visit>div{flex:1;min-width:0}
+.activity-game strong,.activity-visit strong{font-size:14px;font-weight:600}
+.activity-game small,.activity-visit small{font-size:11px}
+.activity-value{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;color:#e3dafd}
+.activity-track{height:3px;border-radius:3px;margin-top:8px;background:#2c2d3b;overflow:hidden}
+.activity-track>div{height:100%;background:var(--violet);border-radius:3px}
+.activity-sessions{margin-top:14px}
+.activity-list{max-height:300px;overflow:auto;scrollbar-width:thin;scrollbar-color:#414557 transparent}
+.activity-empty{background:#20222c;border:1px dashed #353845;color:var(--muted);border-radius:var(--radius);padding:14px;font-size:13px;line-height:1.55}
+@media(max-width:680px){
+  .activity-dialog{padding:14px}
+  .activity-columns{grid-template-columns:1fr}
+  .activity-metric{padding:12px 10px}
+  .activity-section{padding:13px}
+}

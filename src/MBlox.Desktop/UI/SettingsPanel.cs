@@ -45,6 +45,10 @@ public partial class LaunchWindow
             UpdateRpcDiagnostics();
             if (_previewStart is long start) ShowPreviewElapsed(start);
         };
+        _discord.ConnectionChanged += () => Dispatcher.InvokeAsync(() =>
+        {
+            if (!_closed && !_inTray && _page == 5 && DiscordTab.IsChecked == true) UpdateRpcDiagnostics();
+        });
         Closed += (_, _) => _previewTimer.Stop();
     }
 
@@ -128,12 +132,24 @@ public partial class LaunchWindow
         if (card == null)
         {
             _lastRpc = null;
-            _discord.Clear(); // idle is absence of activity; do not connect to advertise a launcher card
+            // The dashboard sends no activity while idle. Preserve only a requested,
+            // one-shot IPC probe for the same enabled saved Application ID.
+            _discord.Clear(!_closed && DiscordPresence.CanPublish(true, settings, _options.DiscordId) ? _options.DiscordId : null);
             return;
         }
         if (_lastRpc == (_options.DiscordId, card)) return;
         _lastRpc = (_options.DiscordId, card);
         _discord.Set(_options.DiscordId, card.Payload());
+    }
+
+    private void ReconnectDiscord(object sender, RoutedEventArgs e)
+    {
+        if (_closed || !DiscordPresence.CanPublish(true, _options.Rpc, _options.DiscordId)) return;
+        if (_watch != null && !_watch.Process.Alive()) EndPlaying();
+        var card = CurrentCard(_options.Rpc!);
+        _lastRpc = card == null ? null : (_options.DiscordId, card);
+        _discord.Reconnect(_options.DiscordId, card?.Payload());
+        UpdateRpcDiagnostics();
     }
 
     private void UpdateRpcDiagnostics()
@@ -145,6 +161,20 @@ public partial class LaunchWindow
         var diagnosis = DiscordPresence.Diagnose(_options.Rpc, _options.DiscordId, pending, joined,
             _joinCheck is { IsCancellationRequested:false }, publicJoin, _discord.Status,
             _discord.CurrentActivityAcknowledged, _discord.FinishingPublication);
+        bool enabled = DiscordPresence.CanPublish(true, _options.Rpc, _options.DiscordId);
+        var health = enabled && !joined ? _discord.HealthStatus(_options.DiscordId) : DiscordPresence.Health.NotChecked;
+        if (RpcHealthStatus.Tag is not DiscordPresence.Health shown || shown != health)
+        {
+            RpcHealthStatus.Tag = health;
+            RpcHealthStatus.Visibility = Show(health != DiscordPresence.Health.NotChecked);
+            RpcHealthStatus.SetResourceReference(TextBlock.TextProperty, health switch
+            {
+                DiscordPresence.Health.Checking => "RpcHealthChecking",
+                DiscordPresence.Health.Ready => "RpcHealthReady",
+                _ => "RpcHealthUnavailable"
+            });
+        }
+        RpcReconnect.IsEnabled = enabled && health != DiscordPresence.Health.Checking;
         if (_lastDiagnostics == diagnosis) return;
         _lastDiagnostics = diagnosis;
         RpcGameStatus.SetResourceReference(TextBlock.TextProperty, diagnosis.Game);

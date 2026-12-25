@@ -40,6 +40,8 @@ internal sealed class PlayerGameWatch(PlayerIdentity process, DateTimeOffset sin
     internal long? ObservedPlace { get; private set; }
     internal bool Ended { get; private set; }
     internal Guid? Instance { get; private set; }
+    internal DateTimeOffset? ConfirmedSince { get; private set; }
+    internal long Confirmation { get; private set; }
     private Guid? _candidate;
     private FileStream? _file;
     private DateTime _nextSearch;
@@ -64,11 +66,12 @@ internal sealed class PlayerGameWatch(PlayerIdentity process, DateTimeOffset sin
         if (msg.StartsWith("[FLog::SingleSurfaceApp] leaveUGCGameInternal", StringComparison.Ordinal) ||
             msg.StartsWith("[FLog::Network] Time to disconnect replication data:", StringComparison.Ordinal) ||
             msg.StartsWith("[FLog::Network] Client has been disconnected with reason:", StringComparison.Ordinal))
-        { _candidate = Instance = null; Joined = false; Ended = true; return; }
+        { _candidate = Instance = null; ConfirmedSince = null; Joined = false; Ended = true; return; }
         const string join = "[FLog::Output] ! Joining game '";
         if (msg.StartsWith(join, StringComparison.Ordinal))
         {
             Joined = false;
+            ConfirmedSince = null;
             _candidate = Instance = null;
             var rest = msg[join.Length..];
             const string place = "' place ";
@@ -83,11 +86,18 @@ internal sealed class PlayerGameWatch(PlayerIdentity process, DateTimeOffset sin
             Ended = Joined = false;
             _candidate = job;
         }
-        if (_candidate.HasValue && msg.StartsWith("[FLog::Network] Replicator created:", StringComparison.Ordinal))
-        { Instance = _candidate; Joined = true; }
+        if (_candidate.HasValue && !Joined && msg.StartsWith("[FLog::Network] Replicator created:", StringComparison.Ordinal))
+        {
+            Instance = _candidate;
+            ConfirmedSince = time.ToUniversalTime();
+            Confirmation++;
+            Joined = true;
+        }
     }
 
-    internal void Poll()
+    // True includes a readable, unchanged log. False means this poll cannot
+    // support another observed interval for local playtime tracking.
+    internal bool Poll()
     {
         try
         {
@@ -114,29 +124,31 @@ internal sealed class PlayerGameWatch(PlayerIdentity process, DateTimeOffset sin
             }
             lock (_io)
             {
-                if (_disposed) { candidate?.Dispose(); return; }
+                if (_disposed) { candidate?.Dispose(); return false; }
                 _file ??= candidate;
                 var file = _file;
-                if (file == null) return;
+                if (file == null) return false;
                 long end = file.Length;
                 if (file.Position > end) file.Position = 0;
                 long start = Math.Max(file.Position, end - TailBytes);
                 int count = (int)(end - start);
-                if (count == 0) return;
+                if (count == 0) return true;
                 bool skipped = start != file.Position;
                 file.Position = start;
                 var bytes = new byte[count];
                 int read = file.Read(bytes);
-                if (read == 0) { file.Position = start; return; }
+                if (read == 0) { file.Position = start; return false; }
                 int lastBreak = Array.LastIndexOf(bytes, (byte)'\n', read - 1, read);
-                if (lastBreak < 0) { file.Position = start; return; }
+                if (lastBreak < 0) { file.Position = start; return true; }
                 int first = skipped ? Array.IndexOf(bytes, (byte)'\n', 0, lastBreak + 1) + 1 : 0;
                 var tail = System.Text.Encoding.UTF8.GetString(bytes, first, lastBreak + 1 - first);
                 foreach (var line in tail.AsSpan().EnumerateLines()) ObserveLine(line);
                 file.Position = start + lastBreak + 1;
+                return true;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
+        { return false; }
     }
 }
 

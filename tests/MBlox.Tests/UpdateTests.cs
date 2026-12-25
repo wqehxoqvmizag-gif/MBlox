@@ -11,6 +11,7 @@ public sealed class UpdateTests : IDisposable
     private readonly FakeGitHub _github = new();
     private readonly HttpClient _http;
     private readonly GitHubUpdates _updates;
+    private readonly TestClock _clock = new();
     private readonly List<int> _progress = [];
     private readonly byte[] _installer = RandomNumberGenerator.GetBytes(200000);
     private string Staging => Path.Combine(_root, "staging");
@@ -18,7 +19,7 @@ public sealed class UpdateTests : IDisposable
     public UpdateTests()
     {
         _http = new(_github);
-        _updates = new(_http, new Version(0, 9, 0, 0));
+        _updates = new(_http, new Version(0, 9, 0, 0), _clock);
         Release();
     }
 
@@ -89,6 +90,58 @@ public sealed class UpdateTests : IDisposable
         cancel.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _updates.CheckAsync(cancel.Token));
         Release();
+        Assert.NotNull(await _updates.CheckAsync(default));
+    }
+
+    [Theory]
+    [InlineData(429, "30", null, 30)]
+    [InlineData(403, "75", null, 75)]
+    [InlineData(403, null, "120", 120)]
+    [InlineData(429, null, null, 60)]
+    [InlineData(429, "864000", null, 86400)]
+    public async Task RateLimitBlocksRequestsUntilRetryDeadline(int status, string? retry, string? reset, int delay)
+    {
+        _github.Status = (HttpStatusCode)status;
+        _github.RetryAfter = retry;
+        if (reset != null)
+        {
+            _github.RateLimitRemaining = "0";
+            _github.RateLimitReset = _clock.Now.AddSeconds(int.Parse(reset)).ToUnixTimeSeconds().ToString();
+        }
+        var first = await Assert.ThrowsAsync<UpdateRateLimitException>(() => _updates.CheckAsync(default));
+        Assert.Equal(_clock.Now.AddSeconds(delay), first.RetryAt);
+        Assert.Equal(first.RetryAt, _updates.RetryAt);
+        _github.Status = HttpStatusCode.OK;
+        _clock.Now = first.RetryAt.AddSeconds(-1);
+        var second = await Assert.ThrowsAsync<UpdateRateLimitException>(() => _updates.CheckAsync(default));
+        Assert.Equal(first.RetryAt, second.RetryAt);
+        Assert.Single(_github.Requests);
+        _clock.Now = first.RetryAt;
+        Assert.Null(_updates.RetryAt);
+        Assert.NotNull(await _updates.CheckAsync(default));
+        Assert.Equal(2, _github.Requests.Count);
+    }
+
+    [Fact]
+    public async Task RateLimitHonorsHttpDateWithoutMakingExtraRequests()
+    {
+        _github.Status = HttpStatusCode.TooManyRequests;
+        var until = _clock.Now.AddSeconds(90);
+        _github.RetryAfter = until.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        var result = await Assert.ThrowsAsync<UpdateRateLimitException>(() => _updates.CheckAsync(default));
+        Assert.Equal(until, result.RetryAt);
+        Assert.Single(_github.Requests);
+    }
+
+    [Fact]
+    public async Task ForbidWithoutRateLimitEvidenceDoesNotBlockManualCheck()
+    {
+        _github.Status = HttpStatusCode.Forbidden;
+        _github.RateLimitRemaining = "34";
+        _github.RateLimitReset = _clock.Now.AddMinutes(20).ToUnixTimeSeconds().ToString();
+        await Assert.ThrowsAsync<HttpRequestException>(() => _updates.CheckAsync(default));
+        Assert.Null(_updates.RetryAt);
+        _github.Status = HttpStatusCode.OK;
         Assert.NotNull(await _updates.CheckAsync(default));
     }
 
@@ -225,6 +278,12 @@ public sealed class UpdateTests : IDisposable
         public void Report(int value) => report(value);
     }
 
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.Parse("2025-01-02T03:04:05Z");
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     private sealed class FakeGitHub : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
@@ -232,6 +291,7 @@ public sealed class UpdateTests : IDisposable
         public HttpStatusCode Status = HttpStatusCode.OK;
         public byte[] Package = [], Signature = [];
         public string? Redirect;
+        public string? RetryAfter, RateLimitRemaining, RateLimitReset;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -240,7 +300,13 @@ public sealed class UpdateTests : IDisposable
             var url = request.RequestUri!.AbsoluteUri;
             Requests.Add(url);
             if (url == GitHubUpdates.Latest)
-                return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Metadata) });
+            {
+                var response = new HttpResponseMessage(Status) { Content = new StringContent(Metadata) };
+                if (RetryAfter != null) response.Headers.TryAddWithoutValidation("Retry-After", RetryAfter);
+                if (RateLimitRemaining != null) response.Headers.TryAddWithoutValidation("X-RateLimit-Remaining", RateLimitRemaining);
+                if (RateLimitReset != null) response.Headers.TryAddWithoutValidation("X-RateLimit-Reset", RateLimitReset);
+                return Task.FromResult(response);
+            }
             if (url.EndsWith(".sig"))
                 return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(Signature) });
             if (Redirect != null && url != Redirect)

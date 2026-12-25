@@ -36,6 +36,38 @@ public sealed class BrowserProtocolTests
     }
 
     [Theory]
+    [InlineData("roblox-player:1+launchmode:app")]
+    [InlineData("roblox-player:1+launchmode:App+robloxLocale:en_us+gameLocale:en_us+LaunchExp:InApp")]
+    [InlineData("roblox-player:1+channel:+gameLocale:en_us+launchmode:app")]
+    public void DocumentedDesktopAppLaunchIsForwardedButIsNotGamePlay(string raw)
+    {
+        Assert.True(BrowserProtocol.IsValidLaunch(raw));
+        Assert.True(BrowserProtocol.IsAppLaunch(raw));
+        Assert.True(BrowserProtocol.TryReadLaunch(raw, out var place));
+        Assert.Null(place);
+        Assert.False(BrowserProtocol.IsOrdinaryPublicLaunch(raw));
+        Assert.False(BrowserProtocol.IsAppLaunch(Play));
+    }
+
+    [Theory]
+    [InlineData("roblox-player:1+launchmode:app+gameinfo:dummy")]
+    [InlineData("roblox-player:1+launchmode:app+launchtime:1")]
+    [InlineData("roblox-player:1+launchmode:app+browsertrackerid:0")]
+    [InlineData("roblox-player:1+launchmode:app+channel:%2Fnotanidentifier")]
+    [InlineData("roblox-player:1+launchmode:app+LaunchExp:other")]
+    [InlineData("roblox-player:1+launchmode:app+robloxLocale:https://example.invalid")]
+    [InlineData("roblox-player:1+launchmode:app+launchmode:play")]
+    [InlineData("roblox-player:1+launchmode:app+placelauncherurl:https://www.roblox.com/Game/PlaceLauncher.ashx?placeId=123")]
+    public void HomeLaunchNeverAcceptsGameJoinOrUnexpectedFields(string raw)
+    {
+        Assert.False(BrowserProtocol.IsValidLaunch(raw));
+        Assert.False(BrowserProtocol.IsAppLaunch(raw));
+        Assert.False(BrowserProtocol.IsOrdinaryPublicLaunch(raw));
+        Assert.False(BrowserProtocol.TryReadLaunch(raw, out var place));
+        Assert.Null(place);
+    }
+
+    [Theory]
     [InlineData("placeId=1&placeId=777")]
     [InlineData("placeId=0")]
     [InlineData("placeId=-3")]

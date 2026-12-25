@@ -49,9 +49,17 @@ public partial class LaunchWindow
 
     private async void ManualCheck(object sender, RoutedEventArgs e) => await CheckUpdatesAsync();
 
+    private void ShowRateLimit(TextBlock target, DateTimeOffset until) =>
+        target.Text = string.Format((string)FindResource("UpdateRateLimited"), until.ToLocalTime());
+
     private async Task CheckUpdatesAsync()
     {
         if (!UpdateCheck.IsEnabled) return;
+        if (_updates.RetryAt is DateTimeOffset until)
+        {
+            ShowRateLimit(UpdateStatus, until);
+            return;
+        }
         UpdateCheck.IsEnabled = false;
         UpdateCard.Visibility = Visibility.Collapsed;
         UpdateStatus.SetResourceReference(TextBlock.TextProperty, "UpdateChecking");
@@ -83,6 +91,10 @@ public partial class LaunchWindow
             if (_offer.Notes.Length == 0) UpdateNotes.SetResourceReference(TextBlock.TextProperty, "UpdateNoNotes");
             else UpdateNotes.Text = _offer.Notes;
             UpdateCard.Visibility = Visibility.Visible;
+        }
+        catch (UpdateRateLimitException ex)
+        {
+            if (!_closed) ShowRateLimit(UpdateStatus, ex.RetryAt);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -125,6 +137,11 @@ public partial class LaunchWindow
             return;
         }
 
+        if (_updates.RetryAt is DateTimeOffset until)
+        {
+            ShowRateLimit(UpdateNotes, until);
+            return;
+        }
         using var transfer = _transfer = CancellationTokenSource.CreateLinkedTokenSource(_updateLifetime.Token);
         UpdateCheck.IsEnabled = false;
         UpdateAction.Visibility = Visibility.Collapsed;
@@ -148,6 +165,10 @@ public partial class LaunchWindow
             _verified = installer;
             UpdateNotes.SetResourceReference(TextBlock.TextProperty, "UpdateReady");
             UpdateAction.SetResourceReference(ContentControl.ContentProperty, "UpdateInstall");
+        }
+        catch (UpdateRateLimitException ex)
+        {
+            if (!transfer.IsCancellationRequested) ShowRateLimit(UpdateNotes, ex.RetryAt);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

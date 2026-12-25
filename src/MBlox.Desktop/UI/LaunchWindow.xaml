@@ -276,6 +276,14 @@
          <Button DockPanel.Dock="Right" Content="{DynamicResource Text79}" Click="SaveDiscord" Style="{StaticResource Primary}"/>
          <TextBlock Name="DiscordHint" Text="{DynamicResource SaveRpc}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Center"/>
         </DockPanel>
+        <Border Background="#191B25" CornerRadius="{DynamicResource Radius}" Padding="14,12" Margin="0,14,0,0">
+         <StackPanel>
+          <TextBlock Text="{DynamicResource RpcLiveTitle}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
+          <TextBlock Name="RpcGameStatus" Text="{DynamicResource RpcLiveIdle}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+          <TextBlock Name="RpcTransportStatus" Text="{DynamicResource RpcTransportIdle}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4"/>
+          <TextBlock Name="RpcJoinStatus" Text="{DynamicResource RpcJoinWaiting}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,4,0,0"/>
+         </StackPanel>
+        </Border>
        </StackPanel>
        <StackPanel Grid.Column="2">
         <TextBlock Text="{DynamicResource PreviewTitle}" Style="{StaticResource Muted}" Margin="0,8,0,12"/>

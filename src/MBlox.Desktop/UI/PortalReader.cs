@@ -102,50 +102,27 @@ internal sealed class PortalReader(Func<string, object?, CancellationToken, Task
         }
     }
 
-    // This is the account's own explicitly shared in-game destination. No lookup by name,
-    // other player, thumbnails or server tokens, and no cached session after the game changes.
-    internal async Task<PortalItem?> SelfPresenceAsync(long account, CancellationToken token)
-    {
-        if (account <= 0) return null;
-        var presence = await PresenceAsync(account, [account], token, force: true);
-        foreach (var row in presence.GetProperty("userPresences").EnumerateArray())
-        {
-            if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("userId", out var user) || user.ValueKind != JsonValueKind.Number ||
-                !user.TryGetInt64(out var id) || id != account ||
-                !row.TryGetProperty("userPresenceType", out var type) || type.ValueKind != JsonValueKind.Number ||
-                !type.TryGetInt32(out var status) || status != 2 ||
-                !row.TryGetProperty("placeId", out var place) || place.ValueKind != JsonValueKind.Number ||
-                !place.TryGetInt64(out var placeId) || placeId <= 0 ||
-                !row.TryGetProperty("gameId", out var job) || job.ValueKind != JsonValueKind.String ||
-                !MBlox.Core.Launch.LaunchTarget.TryParse($"{placeId}:{job.GetString()}", out var target, out _))
-                continue;
-            return new PortalItem(id, "", "", true) { InGame = true, Destination = target };
-        }
-        return null;
-    }
-
-    // One opt-in search, bounded by both the caller's lifetime and a request budget. A miss,
-    // hidden presence, throttling or a changed session never becomes evidence of a public job.
-    internal static async Task<Guid?> ConfirmPublicAsync(long placeId, Guid? job, long account,
-        Func<CancellationToken, Task<PortalItem?>> currentUser,
+    // Confirm only a job observed by the caller in the actual player session.
+    // No account, private endpoints, guessed destination or presence recovery.
+    // The request budget and caller token bound the search.
+    internal static async Task<Guid?> ConfirmPublicAsync(long placeId, Guid? job,
         Func<string, CancellationToken, Task<JsonElement>> get, CancellationToken token,
         Func<TimeSpan, CancellationToken, Task>? wait = null, Action<string>? trace = null)
     {
         token.ThrowIfCancellationRequested();
-        bool fromSelf = job == null;
-        if (placeId <= 0 || job == Guid.Empty || (fromSelf && account <= 0)) return null;
+        if (placeId <= 0 || !job.HasValue || job == Guid.Empty) return null;
         wait ??= Task.Delay;
-        int retries = 2;  // shared across presence and all pages, never per page
+        int retries = 2;  // shared across all pages, never per page
         Guid? Miss(string reason) { trace?.Invoke("Discord Join: " + reason); return null; }
 
-        async Task<T> Read<T>(Func<CancellationToken, Task<T>> read)
+        async Task<JsonElement> Read(string url)
         {
             while (true)
             {
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    var value = await read(token);
+                    var value = await get(url, token);
                     token.ThrowIfCancellationRequested();
                     return value;
                 }
@@ -162,27 +139,8 @@ internal sealed class PortalReader(Func<string, object?, CancellationToken, Task
             }
         }
 
-        async Task<Guid?> SharedJob()
-        {
-            var user = await Read(currentUser);
-            return user is { InGame: true, Destination: { JobId: { } id } target } &&
-                user.Id == account && target.PlaceId == placeId && id != Guid.Empty ? id : null;
-        }
-
         try
         {
-            if (fromSelf)
-            {
-                // Presence commonly lags process startup. An early place with no job isn't final.
-                foreach (int seconds in new[] { 0, 2, 4, 8, 15, 20 })
-                {
-                    if (seconds != 0) await wait(TimeSpan.FromSeconds(seconds), token);
-                    job = await SharedJob();
-                    if (job.HasValue) break;
-                }
-                if (!job.HasValue) return Miss("no matching shared in-game destination");
-            }
-
             // Cover both busy and quiet ends rather than just the least-populated first 150.
             // Each sort order owns its own opaque cursor. Never probe a private join endpoint.
             string?[] cursors = [null, null];
@@ -193,14 +151,12 @@ internal sealed class PortalReader(Func<string, object?, CancellationToken, Task
                 int side = page % 2;
                 if (page > 0) await wait(TimeSpan.FromSeconds(2), token);
                 string url = ServersUrl(placeId, cursors[side], joinScan: true, descending: side == 0);
-                var response = await Read(ct => get(url, ct));
+                var response = await Read(url);
                 if (response.GetProperty("data").EnumerateArray().Any(row =>
                     row.ValueKind == JsonValueKind.Object && row.TryGetProperty("id", out var key) &&
                     key.ValueKind == JsonValueKind.String && Guid.TryParseExact(key.GetString(), "D", out var listed) &&
                     listed == job))
                 {
-                    // A long listing may outlive the account's actual visit.
-                    if (fromSelf && await SharedJob() != job) return Miss("shared destination changed");
                     trace?.Invoke("Discord Join: public server confirmed");
                     return job;
                 }

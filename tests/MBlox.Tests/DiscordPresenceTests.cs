@@ -314,6 +314,68 @@ public sealed class DiscordPresenceTests
     }
 
     [Fact]
+    public void DiagnosticsSeparateObservedGameJoinAndActualPublication()
+    {
+        var enabled = new RpcOptions(Enabled:true, Join:true);
+        const string app = DiscordPresence.DefaultId;
+        var connected = DiscordPresence.Connection.Connected;
+        Assert.Equal(("RpcLiveIdle", "RpcTransportIdle", "RpcJoinWaiting"),
+            DiscordPresence.Diagnose(enabled, app, false, false, false, false, connected, true, false));
+        Assert.Equal(("RpcLiveWaiting", "RpcTransportClearing", "RpcJoinWaiting"),
+            DiscordPresence.Diagnose(enabled, app, true, false, false, false, connected, true, true));
+        Assert.Equal(("RpcLivePlaying", "RpcTransportWait", "RpcJoinChecking"),
+            DiscordPresence.Diagnose(enabled, app, true, true, true, false, connected, false, false));
+        Assert.Equal(("RpcLivePlaying", "RpcTransportAck", "RpcJoinPublic"),
+            DiscordPresence.Diagnose(enabled, app, true, true, false, true, connected, true, false));
+        Assert.Equal(("RpcLivePlaying", "RpcTransportOffline", "RpcJoinUnconfirmed"),
+            DiscordPresence.Diagnose(enabled, app, true, true, false, false, DiscordPresence.Connection.Offline, false, false));
+        Assert.Equal(("RpcLivePlaying", "RpcTransportAck", "RpcJoinOff"),
+            DiscordPresence.Diagnose(enabled with { Join = false }, app, true, true, false, true, connected, true, false));
+        Assert.Equal(("RpcLiveOff", "RpcTransportIdle", "RpcJoinUnavailable"),
+            DiscordPresence.Diagnose(enabled with { Enabled = false }, app, true, true, false, false, connected, true, false));
+        Assert.Equal(("RpcLiveBadId", "RpcTransportIdle", "RpcJoinUnavailable"),
+            DiscordPresence.Diagnose(enabled, "", true, true, false, false, connected, true, false));
+    }
+
+    [Fact]
+    public async Task CurrentCardAcknowledgementChangesForUpdatesAndClears()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var ct = limit.Token;
+        var prefix = $"mblox-ack-{Guid.NewGuid():N}-";
+        using var server = new NamedPipeServerStream(prefix + "0", PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var presence = new DiscordPresence(prefix);
+        var accept = server.WaitForConnectionAsync(ct);
+        presence.Set(DiscordPresence.DefaultId, new { details = "A" });
+        await accept;
+        await ReadPacket(server, ct);
+        await SendPacket(server, 1, new { evt = "READY" }, ct);
+        var initial = (await ReadPacket(server, ct)).Body;
+        Assert.False(presence.CurrentActivityAcknowledged);
+        string? nonce = initial.GetProperty("nonce").GetString();
+        await SendPacket(server, 1, new { cmd = "SET_ACTIVITY", nonce }, ct);
+        while (!presence.CurrentActivityAcknowledged) await Task.Delay(10, ct);
+        Assert.Equal(DiscordPresence.Connection.Connected, presence.Status);
+        presence.Set(DiscordPresence.DefaultId, new { details = "B" });
+        Assert.False(presence.CurrentActivityAcknowledged);
+        var update = (await ReadPacket(server, ct)).Body;
+        await SendPacket(server, 1, new { cmd = "SET_ACTIVITY", nonce }, ct); // stale ACK
+        await SendPacket(server, 3, new { ping = 72 }, ct);
+        Assert.Equal(4, (await ReadPacket(server, ct)).Op);
+        Assert.False(presence.CurrentActivityAcknowledged);
+        await SendPacket(server, 1, new { cmd = "SET_ACTIVITY", nonce = update.GetProperty("nonce").GetString() }, ct);
+        while (!presence.CurrentActivityAcknowledged) await Task.Delay(10, ct);
+        presence.Clear();
+        Assert.False(presence.CurrentActivityAcknowledged);
+        var clear = (await ReadPacket(server, ct)).Body;
+        Assert.True(presence.FinishingPublication);
+        await SendPacket(server, 1, new { cmd = "SET_ACTIVITY", nonce = clear.GetProperty("nonce").GetString() }, ct);
+        while (presence.FinishingPublication) await Task.Delay(10, ct);
+        Assert.False(presence.CurrentActivityAcknowledged);
+        Assert.Equal(DiscordPresence.Connection.Disabled, presence.Status);
+    }
+
+    [Fact]
     public void LauncherHasNoGameLinkOrTimer()
     {
         var idle = JsonSerializer.SerializeToElement(DiscordPresence.Card(new(), null, null, null, default, false, null, null, null).Payload());

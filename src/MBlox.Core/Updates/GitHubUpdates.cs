@@ -1,14 +1,66 @@
 using System.Net;
+using System.Globalization;
 using System.Text.Json;
 using System.Security.Cryptography;
 
 namespace MBlox.Core.Updates;
 
-public sealed class GitHubUpdates(HttpClient http, Version installed)
+public sealed class UpdateRateLimitException(DateTimeOffset retryAt)
+    : HttpRequestException("GitHub update requests are rate limited.", null, HttpStatusCode.TooManyRequests)
+{
+    public DateTimeOffset RetryAt { get; } = retryAt;
+}
+
+public sealed class GitHubUpdates(HttpClient http, Version installed, TimeProvider? clock = null)
 {
     public const string Latest = $"https://api.github.com/repos/{ReleasePackage.Repository}/releases/latest";
     const long MaxInstaller = 256 * 1024 * 1024;
     const int MaxSignature = 1024;
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly object _rateGate = new();
+    private DateTimeOffset _retryAt;
+
+    public DateTimeOffset? RetryAt
+    {
+        get { lock (_rateGate) return _retryAt > _clock.GetUtcNow() ? _retryAt : null; }
+    }
+
+    private void CheckRateLimit()
+    {
+        if (RetryAt is DateTimeOffset until) throw new UpdateRateLimitException(until);
+    }
+
+    private UpdateRateLimitException? RateLimit(HttpResponseMessage response)
+    {
+        var headers = response.Headers;
+        bool exhausted = headers.TryGetValues("X-RateLimit-Remaining", out var remaining) &&
+            remaining.Any(v => v.Trim() == "0");
+        var retry = headers.RetryAfter;
+        if (response.StatusCode != HttpStatusCode.TooManyRequests &&
+            !(response.StatusCode == HttpStatusCode.Forbidden && (exhausted || retry != null))) return null;
+
+        var now = _clock.GetUtcNow();
+        DateTimeOffset? until = retry?.Date;
+        if (retry?.Delta is TimeSpan delta)
+            until = now + (delta > TimeSpan.FromDays(1) ? TimeSpan.FromDays(1) : delta);
+        if ((exhausted || until == null || until <= now) &&
+            headers.TryGetValues("X-RateLimit-Reset", out var values) &&
+            long.TryParse(values.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out long seconds) &&
+            seconds is >= 0 and <= 253402300799)
+        {
+            var reset = DateTimeOffset.FromUnixTimeSeconds(seconds);
+            if (reset > now && (until == null || reset > until)) until = reset;
+        }
+        // Default to a short cooldown when no usable server deadline is supplied.
+        var next = until is DateTimeOffset supplied && supplied > now
+            ? supplied : now.AddMinutes(1);
+        if (next > now.AddDays(1)) next = now.AddDays(1);
+        lock (_rateGate)
+        {
+            if (next > _retryAt) _retryAt = next;
+            return new UpdateRateLimitException(_retryAt);
+        }
+    }
 
     private sealed record Release(string? tag_name, bool? draft, bool? prerelease, string? body, Asset?[]? assets);
     private sealed record Asset(string? name, string? state, long size, string? browser_download_url, string? digest);
@@ -110,6 +162,8 @@ public sealed class GitHubUpdates(HttpClient http, Version installed)
             if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
                 !(asset ? uri.Host is "github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com"
                         : uri.AbsoluteUri == Latest)) throw new InvalidDataException("Unexpected release URL.");
+            token.ThrowIfCancellationRequested();
+            CheckRateLimit();
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.UserAgent.ParseAdd("MBlox/" + installed.ToString(3));
             request.Headers.Accept.ParseAdd(asset ? "application/octet-stream" : "application/vnd.github+json");
@@ -118,6 +172,7 @@ public sealed class GitHubUpdates(HttpClient http, Version installed)
                 return response;
             using (response)
             {
+                if (RateLimit(response) is { } limit) throw limit;
                 if (!asset || (int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) ||
                     response.Headers.Location is not Uri location)
                     throw new HttpRequestException("GitHub release request failed.", null, response.StatusCode);

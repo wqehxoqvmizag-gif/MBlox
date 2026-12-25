@@ -41,17 +41,15 @@ public sealed class SocialTests
     }
 
     [Theory]
-    [InlineData(true, 123, true, true)]
-    [InlineData(true, 123, false, false)]
-    [InlineData(false, 123, true, true)]
-    [InlineData(false, 124, true, false)]
-    [InlineData(false, 123, false, false)]
-    public async Task JoinUsesOnlyTheExactPublicInstance(bool explicitJob, int actualPlace, bool listed, bool allowed)
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public async Task JoinUsesOnlyAnObservedExactPublicInstance(bool explicitJob, bool listed, bool allowed)
     {
-        var user = SessionData.Friends(Users, Presence(2, actualPlace, Job)).Single();
         int calls = 0;
-        var id = await PortalReader.ConfirmPublicAsync(123, explicitJob ? Guid.Parse(Job) : null, 7,
-            _ => Task.FromResult<PortalItem?>(user), (url, _) =>
+        var id = await PortalReader.ConfirmPublicAsync(123, explicitJob ? Guid.Parse(Job) : null,
+            (url, _) =>
             {
                 Assert.Contains("/123/servers/Public?", url);
                 ++calls;
@@ -60,7 +58,7 @@ public sealed class SocialTests
                 } }, nextPageCursor = "next" }));
             }, default, wait: (_, _) => Task.CompletedTask);
         Assert.Equal(allowed ? Guid.Parse(Job) : (Guid?)null, id);
-        if (!explicitJob && actualPlace != 123) Assert.Equal(0, calls);
+        if (!explicitJob) Assert.Equal(0, calls);
     }
 
     [Fact]

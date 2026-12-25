@@ -17,6 +17,7 @@
     <Compile Include="..\..\src\MBlox.Desktop\UI\PortalModels.cs" Link="UI\PortalModels.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\UI\PortalReader.cs" Link="UI\PortalReader.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\UI\PortalViewModel.cs" Link="UI\PortalViewModel.cs" />
+    <Compile Include="..\..\src\MBlox.Desktop\UI\QuickLaunch.cs" Link="UI\QuickLaunch.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\UI\FlagEditorModel.cs" Link="UI\FlagEditorModel.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\Windows\PlayerSettings.cs" Link="Windows\PlayerSettings.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\Windows\WindowsPlayerLocator.cs" Link="Windows\WindowsPlayerLocator.cs" />

@@ -127,19 +127,20 @@ public partial class LaunchWindow
 
     private DateTimeOffset _serversRetry;
 
-    // A job positively observed for this browser-launched player can be checked without
-    // opening a WebView, logging in, or guessing which account the external browser uses.
+    // Both launch paths supply a job from an actual Player process. Do not query
+    // the dashboard account or pass private join parameters to the Roblox API.
     private async Task VerifyBrowserJoinAsync(Place visit, Guid job, CancellationToken token)
     {
-        if (job == Guid.Empty || !LaunchTarget.TryParse(visit.Target, out var target, out _) ||
-            target.JobId != job || _playing != visit || _options.Rpc is not { Enabled: true, Join: true }) return;
+        if (!CanCheckJoin() || _observedJob != job || job == Guid.Empty ||
+            !LaunchTarget.TryParse(visit.Target, out var target, out _) ||
+            target.JobId != job || _playing != visit) return;
         var started = _started;
         try
         {
-            var verified = await PortalReader.ConfirmPublicAsync(target.PlaceId, job, 0,
-                _ => Task.FromResult<PortalItem?>(null), GetPublicServersAsync, token, trace: RobloxSession.Trace);
+            var verified = await PortalReader.ConfirmPublicAsync(target.PlaceId, job,
+                GetPublicServersAsync, token, trace: RobloxSession.Trace);
             if (verified != job || token.IsCancellationRequested || _closed || _started != started ||
-                _playing != visit || _options.Rpc is not { Enabled: true, Join: true }) return;
+                _playing != visit || _observedJob != job || !CanCheckJoin()) return;
             _publicServer = true;
             PublishPresence();
         }
@@ -165,37 +166,5 @@ public partial class LaunchWindow
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException(); }
         catch (HttpRequestException) { throw new IOException("Public server list unavailable"); }
-    }
-
-    // Only the active account's explicit presence can supply a missing instance.
-    private async Task VerifyJoinAsync(Place visit, RobloxSession session, CancellationToken token)
-    {
-        if (!LaunchTarget.TryParse(visit.Target, out var target, out _) ||
-            _options.Rpc is not { Enabled: true, Join: true }) return;
-        var started = _started;
-        var initialAccount = _rpcUser;
-        try
-        {
-            long account = initialAccount;
-            if (target.JobId == null)
-            {
-                var me = await session.ReadAsync(1, token); // signed-in identity, including a cold start
-                if (me.State != "Ready" || me.UserId <= 0 || (initialAccount > 0 && me.UserId != initialAccount)) return;
-                account = me.UserId;
-            }
-            var job = await session.ConfirmPublicJoinAsync(target.PlaceId, target.JobId, account, token);
-            if (!job.HasValue || token.IsCancellationRequested || _closed || _session != session ||
-                _started != started || _playing != visit || _options.Rpc is not { Enabled: true, Join: true } ||
-                (_rpcUser != initialAccount && _rpcUser != account)) return;
-            _playing = visit with { Target = $"{target.PlaceId}:{job:D}" };
-            _publicServer = true;
-            PublishPresence();
-        }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or TimeoutException or JsonException
-            or KeyNotFoundException or InvalidOperationException or ArgumentException or FormatException
-            or System.Runtime.InteropServices.COMException or InvalidDataException)
-        {
-            // Unconfirmed destinations remain private.
-        }
     }
 }

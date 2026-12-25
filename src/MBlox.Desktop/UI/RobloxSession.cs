@@ -194,13 +194,6 @@ internal sealed class RobloxSession : IDisposable
         return await _provider.ReadAsync(page, linked.Token);
     }
 
-    internal async Task<Guid?> ConfirmPublicJoinAsync(long place, Guid? job, long account, CancellationToken token)
-    {
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
-        return await PortalReader.ConfirmPublicAsync(place, job, account,
-            ct => _provider.SelfPresenceAsync(account, ct), GetGamesAsync, lifetime.Token, trace: Trace);
-    }
-
     internal Task<JsonElement> GetGamesAsync(string url, CancellationToken token) => Request(url, null, token);
 
     public async Task SignOutAsync()

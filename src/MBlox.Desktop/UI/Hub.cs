@@ -47,9 +47,34 @@ public partial class LaunchWindow
         _trayAvailable = _brandIcon != null;
         var menu = new Forms.ContextMenuStrip();
         var open = menu.Items.Add("M|B", null, (_, _) => RestoreWindow());
+        var quick = new Forms.ToolStripMenuItem("Quick launch");
+        menu.Items.Add(quick);
         var exit = menu.Items.Add("Exit", null, (_, _) => Close());
         menu.Opening += (_, _) =>
         {
+            quick.Text = Words.T("Быстрый запуск");
+            // Refresh from the active profile every time; don't retain old menu handlers.
+            foreach (var old in quick.DropDownItems.Cast<Forms.ToolStripItem>().ToArray())
+                old.Dispose();
+            quick.DropDownItems.Clear();
+            var candidates = QuickLaunch.Build(_portal.Profile);
+            quick.Enabled = !_closed && !_busy && candidates.Length > 0;
+            foreach (var game in candidates)
+            {
+                var id = game.Id;
+                var entry = new Forms.ToolStripMenuItem(QuickLaunch.Label(game));
+                entry.ToolTipText = id;
+                entry.Click += async (_, _) =>
+                {
+                    if (_closed || _busy) return;
+                    // Re-resolve the choice if the profile changed since the menu opened.
+                    var choice = QuickLaunch.Build(_portal.Profile).FirstOrDefault(place => place.Id == id);
+                    if (choice == null) return;
+                    RestoreWindow();
+                    await Start(choice);
+                };
+                quick.DropDownItems.Add(entry);
+            }
             open.Text = Words.T("Открыть M|B");
             exit.Text = Words.T("Закрыть M|B");
         };

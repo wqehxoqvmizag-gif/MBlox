@@ -10,6 +10,8 @@ public partial class LaunchWindow
     private long _rpcUser;
     private string? _rpcNick, _rpcAvatar;
     private (string Id, RpcCard Card)? _lastRpc;
+    private (string Game, string Transport, string Join)? _lastDiagnostics;
+    private long? _previewStart;
     private readonly System.Windows.Threading.DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     private void SettingsClick(object sender, RoutedEventArgs e)
@@ -38,7 +40,11 @@ public partial class LaunchWindow
         RpcServer.IsChecked = rpc.Server;
         DiscordId.Text = _options.DiscordId ?? "";
         DiscordHint.SetResourceReference(TextBlock.TextProperty, "DiscordHelp");
-        _previewTimer.Tick += (_, _) => UpdatePreview();
+        _previewTimer.Tick += (_, _) =>
+        {
+            UpdateRpcDiagnostics();
+            if (_previewStart is long start) ShowPreviewElapsed(start);
+        };
         Closed += (_, _) => _previewTimer.Stop();
     }
 
@@ -130,6 +136,25 @@ public partial class LaunchWindow
         _discord.Set(_options.DiscordId, card.Payload());
     }
 
+    private void UpdateRpcDiagnostics()
+    {
+        bool pending = _watch != null && _playing != null;
+        bool joined = pending && _seenJoined;
+        bool publicJoin = joined && _publicServer && _playing != null &&
+            Core.Launch.LaunchTarget.TryParse(_playing.Target, out var target, out _) && target.JobId is { } job && job != Guid.Empty;
+        var diagnosis = DiscordPresence.Diagnose(_options.Rpc, _options.DiscordId, pending, joined,
+            _joinCheck is { IsCancellationRequested:false }, publicJoin, _discord.Status,
+            _discord.CurrentActivityAcknowledged, _discord.FinishingPublication);
+        if (_lastDiagnostics == diagnosis) return;
+        _lastDiagnostics = diagnosis;
+        RpcGameStatus.SetResourceReference(TextBlock.TextProperty, diagnosis.Game);
+        RpcTransportStatus.SetResourceReference(TextBlock.TextProperty, diagnosis.Transport);
+        RpcJoinStatus.SetResourceReference(TextBlock.TextProperty, diagnosis.Join);
+    }
+
+    private void ShowPreviewElapsed(long start) => PreviewTime.Text =
+        (DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(start)).ToString(@"hh\:mm\:ss");
+
     private static BitmapImage? Thumbnail(string? url, System.Windows.Media.ImageSource? current)
     {
         if (url == null) return null;
@@ -146,6 +171,7 @@ public partial class LaunchWindow
     {
         _previewTimer.Stop();
         if (_page != 5 || DiscordTab.IsChecked != true || _inTray || _closed) return;
+        UpdateRpcDiagnostics();
         var settings = Draft();
         var card = CurrentCard(settings);
         bool example = card == null;
@@ -156,19 +182,23 @@ public partial class LaunchWindow
                 1, Guid.Parse("12345678-0000-0000-0000-000000000000"), DateTimeOffset.UtcNow.AddMinutes(-12),
                 true, _rpcNick ?? "DisplayName", _rpcAvatar, game == null || !settings.Cover ? null : RpcIcon(game));
         }
-        bool active = settings.Enabled && DiscordPresence.ValidId(DiscordId.Text.Trim());
-        PreviewNote.Text = (active ? "" : Words.T("Discord отключён") + " · ") +
-            Words.T(example ? "Пример для публичного сервера" : "Текущая сессия");
+        bool draft = settings != (_options.Rpc ?? new()) || DiscordId.Text.Trim() != (_options.DiscordId ?? "");
+        PreviewNote.SetResourceReference(TextBlock.TextProperty, draft ? "RpcPreviewDraft" :
+            example ? "RpcPreviewExample" : "RpcPreviewLocal");
         PreviewTitleText.Text = card.Details;
         PreviewState.Text = card.State;
         PreviewTime.Visibility = Show(card.Start != null);
-        PreviewTime.Text = card.Start is long start ? (DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(start)).ToString(@"hh\:mm\:ss") : "";
+        if (card.Start is long start) ShowPreviewElapsed(start);
+        else PreviewTime.Text = "";
+        _previewStart = example ? null : card.Start;
         PreviewJoin.Visibility = Show(card.Join != null);
-        CoverFrame.Visibility = Show(settings.Cover);
-        AvatarFrame.Visibility = Show(settings.Avatar);
+        CoverFrame.Visibility = Show(settings.Cover && (example || card.Cover != null));
+        AvatarFrame.Visibility = Show(settings.Avatar && (example || card.Avatar != null));
         var avatar = Thumbnail(card.Avatar, (PreviewAvatar.Fill as System.Windows.Media.ImageBrush)?.ImageSource);
         PreviewAvatar.Fill = avatar == null ? null : new System.Windows.Media.ImageBrush(avatar);
         PreviewCover.Source = Thumbnail(card.Cover, PreviewCover.Source);
-        if (!example && card.Start != null) _previewTimer.Start();
+        // Poll only volatile status and elapsed time while this tab is visible.
+        // Do not refetch images or rerender the example card on each tick.
+        _previewTimer.Start();
     }
 }

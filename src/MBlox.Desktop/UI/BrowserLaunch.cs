@@ -78,6 +78,7 @@ public partial class LaunchWindow
             // Eligibility is not proof of a public server. The game watcher must
             // independently observe the exact PID's job and verify the public list.
             var allowLookup = BrowserProtocol.IsOrdinaryPublicLaunch(uri);
+            var openHome = BrowserProtocol.IsAppLaunch(uri);
             var dispatch = await Task.Run(() =>
             {
                 bool sent = BrowserProtocol.TryForward(uri, out var place, out var pid);
@@ -90,6 +91,13 @@ public partial class LaunchWindow
                 return;
             }
 
+            // A plain Open Roblox (Home) request is legitimate but never an
+            // in-game session. Leave existing trackers to observe their own exits.
+            if (openHome)
+            {
+                if (!IsVisible && !_inTray && _trayAvailable) HideToTray(false);
+                return;
+            }
             // Only the exact process returned by CreateProcess counts, never
             // another Roblox window (including a pre-existing game or Home).
             if (dispatch.pid is not int playerPid || !IsPlayerAlive(playerPid))

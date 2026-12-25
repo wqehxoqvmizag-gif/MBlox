@@ -34,6 +34,7 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
     {
         internal readonly string Id = id;
         internal volatile object Latest = activity;
+        internal volatile object? Acknowledged;
         internal readonly Channel<bool> Changes = Channel.CreateBounded<bool>(1);
         internal volatile Connection State = Connection.Connecting;
     }
@@ -41,6 +42,38 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
     private Task _worker = Task.CompletedTask;
     private volatile Attempt? _active;
     internal Connection Status => _active?.State ?? Connection.Disabled;
+    internal bool CurrentActivityAcknowledged
+    {
+        get
+        {
+            var attempt = _active;
+            return attempt is { State:Connection.Connected } && ReferenceEquals(attempt.Latest, attempt.Acknowledged);
+        }
+    }
+    internal bool FinishingPublication
+    {
+        get { lock (_gate) return _active == null && !_worker.IsCompleted; }
+    }
+
+    internal static (string Game, string Transport, string Join) Diagnose(RpcOptions? saved, string? id,
+        bool pending, bool joined, bool checking, bool publicJoin, Connection status, bool acknowledged, bool finishing)
+    {
+        bool enabled = saved?.Enabled == true;
+        bool valid = id != null && ValidId(id);
+        string game = !enabled ? "RpcLiveOff" : !valid ? "RpcLiveBadId" : joined ? "RpcLivePlaying" :
+            pending ? "RpcLiveWaiting" : "RpcLiveIdle";
+        bool publish = enabled && valid && joined;
+        string transport = !publish ? finishing ? "RpcTransportClearing" : "RpcTransportIdle" : status switch
+        {
+            Connection.Offline => "RpcTransportOffline",
+            Connection.Connected when acknowledged => "RpcTransportAck",
+            _ => "RpcTransportWait"
+        };
+        string join = saved?.Join != true ? "RpcJoinOff" : !enabled || !valid ? "RpcJoinUnavailable" :
+            !joined ? "RpcJoinWaiting" :
+            publicJoin ? "RpcJoinPublic" : checking ? "RpcJoinChecking" : "RpcJoinUnconfirmed";
+        return (game, transport, join);
+    }
     internal static bool CanPublish(bool gameObserved, RpcOptions? options, string? id) =>
         gameObserved && options?.Enabled == true && !string.IsNullOrEmpty(id) && ValidId(id);
     internal static bool CanVerifyObservedJob(Guid? observed, Guid? target, bool browser, bool allowBrowserJoin) =>
@@ -89,11 +122,13 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
             {
                 current.Latest = activity;
                 current.Changes.Writer.TryWrite(true); // Coalesce metadata changes during an ACK.
-                return;
             }
-            var previous = StopLocked();
-            var attempt = _active = new Attempt(clientId, activity);
-            _worker = Task.Run(async () => { await previous; await RunAsync(attempt); });
+            else
+            {
+                var previous = StopLocked();
+                var attempt = _active = new Attempt(clientId, activity);
+                _worker = Task.Run(async () => { await previous; await RunAsync(attempt); });
+            }
         }
         ConnectionChanged?.Invoke();
     }
@@ -110,6 +145,7 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
     {
         void Report(Connection state)
         {
+            if (state != Connection.Connected) source.Acknowledged = null;
             source.State = state;
             if (_active == source) ConnectionChanged?.Invoke();
         }
@@ -128,7 +164,11 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
                             PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
                         try { await pipe.ConnectAsync(100, token); }
                         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException) { continue; }
-                        await SessionAsync(pipe, source.Id, () => source.Latest, source.Changes.Reader, token, () => Report(Connection.Connected));
+                        await SessionAsync(pipe, source.Id, () => source.Latest, source.Changes.Reader, token, activity =>
+                        {
+                            source.Acknowledged = activity;
+                            Report(Connection.Connected);
+                        });
                         break;
                     }
                 }
@@ -153,16 +193,16 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
         or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception;
 
     internal static Task CommunicateAsync(Stream pipe, string id, object activity, CancellationToken token, Action? connected = null) =>
-        SessionAsync(pipe, id, () => activity, null, token, connected);
+        SessionAsync(pipe, id, () => activity, null, token, _ => connected?.Invoke());
 
     private static async Task SessionAsync(Stream pipe, string id, Func<object> latest, ChannelReader<bool>? changes,
-        CancellationToken stop, Action? connected)
+        CancellationToken stop, Action<object>? acknowledged)
     {
         // Keep a single pending frame read, even when stop interrupts a wait. The
         // clear ACK may follow an old SET ACK or a partly received PING on this pipe.
         using var io = new CancellationTokenSource();
         Task<(int Op, byte[] Body)>? pending = null;
-        bool sent = false, remoteClosed = false, reported = false;
+        bool sent = false, remoteClosed = false;
         async Task<(int Op, byte[] Body)> Next(CancellationToken ct)
         {
             pending ??= ReadFrameAsync(pipe, io.Token);
@@ -217,7 +257,7 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
                     sent = true;
                     await WriteActivity(pipe, nonce, activity, ack.Token);
                     if (!await Response(nonce, ack.Token)) return;
-                    if (!reported) { reported = true; connected?.Invoke(); }
+                    acknowledged?.Invoke(activity);
                     previous = activity;
                 }
 

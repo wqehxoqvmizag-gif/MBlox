@@ -31,16 +31,22 @@ internal static class BrowserProtocol
 
     internal static bool IsValidLaunch(string? raw) => TryReadLaunch(raw, out _);
 
-    internal static bool TryReadLaunch(string? raw, out long? placeId) => TryReadLaunch(raw, out placeId, out _);
+    internal static bool TryReadLaunch(string? raw, out long? placeId) => TryReadLaunch(raw, out placeId, out _, out _);
+
+    // The traditional protocol is also used to open Roblox Home. The documented app
+    // mode is forwarded for compatibility without initiating a game watcher or RPC.
+    internal static bool IsAppLaunch(string? raw) =>
+        TryReadLaunch(raw, out _, out _, out bool app) && app;
 
     // Permission to try an independent public-server lookup; never proof that this is public.
     internal static bool IsOrdinaryPublicLaunch(string? raw) =>
-        TryReadLaunch(raw, out _, out bool ordinary) && ordinary;
+        TryReadLaunch(raw, out _, out bool ordinary, out _) && ordinary;
 
-    private static bool TryReadLaunch(string? raw, out long? placeId, out bool ordinary)
+    private static bool TryReadLaunch(string? raw, out long? placeId, out bool ordinary, out bool app)
     {
         placeId = null;
         ordinary = false;
+        app = false;
         // Reserve headroom for the quoted executable in the Win32 command line.
         if (raw is not { Length: > 0 and <= 24000 } ||
             !raw.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) ||
@@ -49,7 +55,7 @@ internal static class BrowserProtocol
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tail = raw.AsSpan(Prefix.Length);
         long? candidate = null;
-        bool publicLookupEligible = false;
+        bool publicLookupEligible = false, appMode = false, appFieldsValid = true;
         foreach (var range in tail.Split('+'))
         {
             var field = tail[range];
@@ -58,15 +64,42 @@ internal static class BrowserProtocol
             string name = field[..i].ToString();
             if (!Fields.Contains(name) || !seen.Add(name)) return false;
             var value = field[(i + 1)..];
-            if (name.Equals("launchmode", StringComparison.OrdinalIgnoreCase) &&
-                !value.Equals("play", StringComparison.OrdinalIgnoreCase)) return false;
+            if (name.Equals("launchmode", StringComparison.OrdinalIgnoreCase))
+            {
+                appMode = value.Equals("app", StringComparison.OrdinalIgnoreCase);
+                if (!appMode && !value.Equals("play", StringComparison.OrdinalIgnoreCase)) return false;
+            }
+            else appFieldsValid &= IsAppField(name, value);
             if (name.Equals("placelauncherurl", StringComparison.OrdinalIgnoreCase) &&
                 !ReadPlaceEndpoint(value, out candidate, out publicLookupEligible)) return false;
             // Do not decode/copy gameinfo or extract user, private-server or tracking fields.
         }
-        if (!seen.Contains("launchmode")) return false;
+        if (!seen.Contains("launchmode") || appMode && !appFieldsValid) return false;
         placeId = candidate;
-        ordinary = publicLookupEligible;
+        ordinary = !appMode && publicLookupEligible;
+        app = appMode;
+        return true;
+    }
+
+    private static bool IsAppField(string field, ReadOnlySpan<char> value)
+    {
+        // App-mode only opens the client, not a game. No authentication, join URLs,
+        // timing or tracking fields. Optional locale/experience/channel values are
+        // narrow identifiers, never free text or nested command arguments.
+        if (field.Equals("LaunchExp", StringComparison.OrdinalIgnoreCase))
+            return value.Equals("InApp", StringComparison.OrdinalIgnoreCase);
+        if (field.Equals("channel", StringComparison.OrdinalIgnoreCase))
+            return IsIdentifier(value, 48, allowEmpty: true);
+        return (field.Equals("robloxLocale", StringComparison.OrdinalIgnoreCase) ||
+                field.Equals("gameLocale", StringComparison.OrdinalIgnoreCase)) &&
+            IsIdentifier(value, 32, allowEmpty: false);
+    }
+
+    private static bool IsIdentifier(ReadOnlySpan<char> value, int maxLength, bool allowEmpty)
+    {
+        if (value.Length > maxLength || !allowEmpty && value.IsEmpty) return false;
+        foreach (char c in value)
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '_' or '-')) return false;
         return true;
     }
 

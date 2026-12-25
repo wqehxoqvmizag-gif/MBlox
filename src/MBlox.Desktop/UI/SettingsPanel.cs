@@ -57,6 +57,12 @@ public partial class LaunchWindow
 
     private void ResetRpcAccount()
     {
+        if (!_browserGame && _playing != null && _launchAccount > 0)
+        {
+            _accountChanged = true;
+            _publicServer = false;
+            _joinCheck?.Cancel();
+        }
         _rpcUser = 0;
         _rpcNick = _rpcAvatar = null;
         PublishPresence();
@@ -66,6 +72,13 @@ public partial class LaunchWindow
     {
         if (data.State == "AuthRequired") { ResetRpcAccount(); return; }
         if (data.UserId <= 0) return;
+        if (_playing != null && !_browserGame && _launchAccount != 0 && _launchAccount != data.UserId)
+        {
+            _accountChanged = true;
+            _publicServer = false;
+            _joinCheck?.Cancel();
+        }
+        else if (_playing != null && !_browserGame && !_accountChanged) _launchAccount = data.UserId;
         if (_rpcUser != data.UserId) _rpcAvatar = null;
         _rpcUser = data.UserId;
         _rpcNick = data.Account;
@@ -87,31 +100,31 @@ public partial class LaunchWindow
         catch (OperationCanceledException) { }
     }
 
-    private RpcCard CurrentCard(RpcOptions settings)
+    private RpcCard? CurrentCard(RpcOptions settings)
     {
-        if (_playing != null && Core.Launch.LaunchTarget.TryParse(_playing.Target, out var target, out _))
+        if (!_seenJoined || _watch == null || _playing == null) return null;
+        if (Core.Launch.LaunchTarget.TryParse(_playing.Target, out var target, out _))
         {
-            var name = _games.Games.GetValueOrDefault(_playing.Id)?.Name ?? _playing.Name;
-            return DiscordPresence.Card(settings, name == _playing.Id ? "Roblox · " + name : name,
-                target.PlaceId, target.JobId, _started, _publicServer, _rpcNick, _rpcAvatar, settings.Cover ? RpcIcon(_playing.Id) : null);
+            return DiscordPresence.Card(settings, RpcGameName(_playing), target.PlaceId, target.JobId, _started,
+                _publicServer, _browserGame || _accountChanged ? null : _rpcNick, _browserGame || _accountChanged ? null : _rpcAvatar,
+                settings.Cover ? RpcIcon(_playing.Id) : null);
         }
-        return DiscordPresence.Card(settings, null, null, null, default, false, _rpcNick, _rpcAvatar, null);
+        // An observed browser game with no safe place ID can show only generic play.
+        return DiscordPresence.Card(settings, "Roblox", null, null, _started, false, null, null, null);
     }
 
     private void PublishPresence()
     {
         UpdatePreview();
         var settings = _options.Rpc;
-        if (settings?.Enabled != true || string.IsNullOrEmpty(_options.DiscordId) || !DiscordPresence.ValidId(_options.DiscordId))
+        var card = !_closed && DiscordPresence.CanPublish(_seenJoined && _watch != null && _playing != null, settings, _options.DiscordId)
+            ? CurrentCard(settings!) : null;
+        if (card == null)
         {
             _lastRpc = null;
-            _discord.Dispose();
-            if (!_inTray) _playerTimer.Stop();
+            _discord.Clear(); // idle is absence of activity; do not connect to advertise a launcher card
             return;
         }
-        var card = CurrentCard(settings);
-        if (_playing != null) _playerTimer.Start();
-        else _playerTimer.Stop();
         if (_lastRpc == (_options.DiscordId, card)) return;
         _lastRpc = (_options.DiscordId, card);
         _discord.Set(_options.DiscordId, card.Payload());
@@ -135,8 +148,8 @@ public partial class LaunchWindow
         if (_page != 5 || DiscordTab.IsChecked != true || _inTray || _closed) return;
         var settings = Draft();
         var card = CurrentCard(settings);
-        bool example = _playing == null;
-        if (example)
+        bool example = card == null;
+        if (card == null)
         {
             var game = _games.Favorites.FirstOrDefault();
             card = DiscordPresence.Card(settings, game == null ? "Roblox" : _games.Games.GetValueOrDefault(game)?.Name ?? "Roblox",

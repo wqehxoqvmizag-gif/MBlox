@@ -1,0 +1,150 @@
+using MBlox.Desktop.Windows;
+
+namespace MBlox.Tests;
+
+public sealed class BrowserProtocolTests
+{
+    private const string Play = "roblox-player:1+launchmode:play";
+    // Deliberately fake. No real tickets, instances, account IDs or network requests in this suite.
+    private static string WithEndpoint(string endpoint) =>
+        Play + "+gameinfo:dummy-only+placelauncherurl:" + Uri.EscapeDataString(endpoint) +
+        "+browsertrackerid:0+robloxLocale:en_us+gameLocale:en_us+channel:+LaunchExp:InApp";
+
+    [Fact]
+    public void ReadsOnlyPlaceFromExpectedEndpointAndPreservesOriginalAsOneArgument()
+    {
+        string raw = WithEndpoint("https://www.roblox.com/Game/PlaceLauncher.ashx?request=RequestGame&placeId=123");
+        Assert.True(BrowserProtocol.IsValidLaunch(raw));
+        Assert.True(BrowserProtocol.TryReadLaunch(raw, out long? place));
+        Assert.Equal(123L, place);
+        var path = Path.Combine(Path.GetTempPath(), "fixture with spaces", "RobloxPlayerBeta.exe");
+        var info = BrowserProtocol.PlayerStartInfo(path, raw);
+        Assert.Equal(path, info.FileName);
+        Assert.Equal(Path.GetDirectoryName(path), info.WorkingDirectory);
+        Assert.False(info.UseShellExecute);
+        Assert.Empty(info.Arguments);
+        Assert.Equal(raw, Assert.Single(info.ArgumentList));
+    }
+
+    [Theory]
+    [InlineData("Roblox-player:1+robloxLocale:en_us+LAUNCHMODE:PLAY")]
+    [InlineData("roblox-player:1+launchmode:play+LaunchExp:InApp")]
+    public void OrdinaryPlayNeedNotContainPlaceMetadata(string raw)
+    {
+        Assert.True(BrowserProtocol.TryReadLaunch(raw, out var place));
+        Assert.Null(place);
+    }
+
+    [Theory]
+    [InlineData("placeId=1&placeId=777")]
+    [InlineData("placeId=0")]
+    [InlineData("placeId=-3")]
+    [InlineData("placeId=18446744073709551615")]
+    [InlineData("placeId=abcd")]
+    [InlineData("request=RequestFollowUser")]
+    public void MissingOrAmbiguousMetadataDoesNotPublishWrongPlace(string query)
+    {
+        string raw = WithEndpoint("https://assetgame.roblox.com/game/PlaceLauncher.ashx?" + query);
+        Assert.True(BrowserProtocol.TryReadLaunch(raw, out long? place));
+        Assert.Null(place);
+    }
+
+    [Fact]
+    public void OnlyOrdinaryPlayCanRequestSeparatePublicServerVerification()
+    {
+        const string endpoint = "https://www.roblox.com/Game/PlaceLauncher.ashx?request=RequestGame&placeId=123" +
+            "&isPlayTogetherGame=false&referredByPlayerId=0&browserTrackerId=100" +
+            "&joinAttemptId=a704df46-7886-45f1-bc21-dd2205e157f0&joinAttemptOrigin=PlayButton";
+        Assert.True(BrowserProtocol.IsOrdinaryPublicLaunch(WithEndpoint(endpoint)));
+        Assert.False(BrowserProtocol.IsOrdinaryPublicLaunch(Play));
+    }
+
+    [Theory]
+    [InlineData("placeId=123")]
+    [InlineData("request=RequestGame")]
+    [InlineData("request=RequestGame&placeId=123&linkCode=example")]
+    [InlineData("request=RequestGame&placeId=123&gameId=opaque")]
+    [InlineData("request=RequestGame&placeId=123&followUserId=7")]
+    [InlineData("request=RequestGame&placeId=123&isPlayTogetherGame=true")]
+    [InlineData("request=RequestGame&placeId=123&referredByPlayerId=7")]
+    [InlineData("request=RequestGame&placeId=123&unknown=0")]
+    [InlineData("request=RequestGame&placeId=123&request=RequestGame")]
+    [InlineData("request=RequestGame&placeId=123&placeId=456")]
+    [InlineData("request=RequestGameJob&placeId=123")]
+    [InlineData("request=RequestPrivateGame&placeId=123")]
+    public void OtherRequestsStillLaunchButCannotEnableFriendJoin(string query)
+    {
+        var raw = WithEndpoint("https://www.roblox.com/game/PlaceLauncher.ashx?" + query);
+        Assert.True(BrowserProtocol.IsValidLaunch(raw));
+        Assert.False(BrowserProtocol.IsOrdinaryPublicLaunch(raw));
+    }
+
+    [Fact]
+    public void PrivateServerParametersAreNotExposedAsJoinDataOrIdentity()
+    {
+        string raw = WithEndpoint("https://www.roblox.com/Game/PlaceLauncher.ashx?request=RequestPrivateGame&placeId=987&linkCode=example-only");
+        Assert.True(BrowserProtocol.TryReadLaunch(raw, out long? place));
+        Assert.Equal(987L, place); // The only public metadata available is a place, never a server or account.
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("roblox://placeId=123")]
+    [InlineData("roblox-studio:1+launchmode:play")]
+    [InlineData("roblox-player:2+launchmode:play")]
+    [InlineData("roblox-player:1+launchmode:edit")]
+    [InlineData("roblox-player:1+gameLocale:en_us")]
+    [InlineData(Play + "+launchmode:play")]
+    [InlineData(Play + "+-other")]
+    [InlineData(Play + "+unknowncommand:value")]
+    [InlineData(Play + "+gameinfo:dummy\" --switch")]
+    [InlineData(Play + "+channel:a\nanother")]
+    [InlineData(Play + "+channel:a\0b")]
+    public void RejectsUnsupportedOrMalformedCommands(string? raw)
+    {
+        Assert.False(BrowserProtocol.TryReadLaunch(raw, out long? place));
+        Assert.Null(place);
+    }
+
+    [Fact]
+    public void OversizeCommandNeverEnteredTheLauncher() =>
+        Assert.False(BrowserProtocol.IsValidLaunch(Play + "+channel:" + new string('a', 24000)));
+
+    [Theory]
+    [InlineData("http://www.roblox.com/Game/PlaceLauncher.ashx?placeId=1")]
+    [InlineData("https://www.roblox.com.example.invalid/Game/PlaceLauncher.ashx?placeId=1")]
+    [InlineData("https://example.invalid@www.roblox.com/Game/PlaceLauncher.ashx?placeId=1")]
+    [InlineData("https://www.roblox.com:444/Game/PlaceLauncher.ashx?placeId=1")]
+    [InlineData("https://www.roblox.com/some/other/path?placeId=1")]
+    [InlineData("file:///C:/bad")]
+    public void RejectsOtherNestedDestinations(string endpoint) =>
+        Assert.False(BrowserProtocol.IsValidLaunch(WithEndpoint(endpoint)));
+
+    [Fact]
+    public void CandidateCommandQuotesExecutableAndExactlyOnePlaceholder()
+    {
+        string exe = Path.Combine(Path.GetTempPath(), "spaces in folder", "MBlox.exe");
+        Assert.Equal($"\"{exe}\" \"%1\"", BrowserProtocol.RegistrationCommand(exe));
+        Assert.Null(BrowserProtocol.RegistrationCommand(Path.ChangeExtension(exe, ".cmd")));
+        Assert.Null(BrowserProtocol.RegistrationCommand("MBlox.exe"));
+        Assert.Null(BrowserProtocol.RegistrationCommand(exe.Replace("spaces", "%1")));
+    }
+
+    [Fact]
+    public void AFileWithTheRightNameIsNotNecessarilyTheRobloxPlayer()
+    {
+        var root = Directory.CreateTempSubdirectory("mblox-browser-test-");
+        try
+        {
+            string path = Path.Combine(root.FullName, "Roblox", "Versions", "version-test", "RobloxPlayerBeta.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "unsigned test fixture");
+            Assert.True(BrowserProtocol.IsStockPlayer(path, new[] { root.FullName }));
+            Assert.False(BrowserProtocol.IsStockPlayer(path, new[] { Directory.GetParent(root.FullName)!.FullName }));
+            using var file = File.OpenRead(path);
+            Assert.False(BrowserProtocolTrust.IsRobloxPublisher(file));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+}

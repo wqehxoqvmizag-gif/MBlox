@@ -395,5 +395,15 @@
   "UpdateInvalid": "Update verification failed. Setup was not started.",
   "UpdateReady": "Signature verified. Save your changes before closing M|B.",
   "UpdateInstall": "Close and install",
-  "UpdateLaunchFailed": "Setup could not start. M|B will stay open."
+  "UpdateLaunchFailed": "Setup could not start. M|B will stay open.",
+  "BrowserTitle": "Launch Roblox from browser",
+  "BrowserHint": "Optional. Register M|B, then select it for roblox-player in Windows Default apps. You can switch back to Roblox at any time.",
+  "BrowserEnable": "Set up browser launch",
+  "BrowserDefaults": "Windows launch settings",
+  "BrowserInstallRequired": "Install M|B using its installer to enable browser integration.",
+  "BrowserRegisterError": "Could not register M|B for browser launch.",
+  "BrowserDefaultsError": "Open Default apps in Windows Settings.",
+  "BrowserBusy": "M|B is busy with another launch. Please try again.",
+  "BrowserForwardError": "Could not hand the launch to the official Roblox Player.",
+  "BrowserUnconfirmed": "Roblox received the link, but a new game session could not be confirmed."
 }

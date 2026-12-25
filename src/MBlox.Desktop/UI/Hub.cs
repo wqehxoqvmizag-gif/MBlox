@@ -61,6 +61,7 @@ public partial class LaunchWindow
         Closed += (_,_) =>
         {
             _joinCheck?.Cancel();
+            _watch?.Close();
             _playerTimer.Stop();
             _discord.Dispose();
             tray.Dispose();
@@ -153,6 +154,10 @@ public partial class LaunchWindow
     private async Task TrackLaunch()
     {
         _observed = false;
+        _observedPlayer = null;
+        var since = DateTimeOffset.UtcNow;
+        long? expected = Core.Launch.LaunchTarget.TryParse(_model.TargetText, out var launch, out _) ? launch.PlaceId : null;
+        var prior = PlayerIdentity.Running().ToDictionary(p => p, p => new PlayerGameWatch(p, since, expected));
         Stage.Text = Words.T("Подготовка FastFlags…");
 
         void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -172,7 +177,19 @@ public partial class LaunchWindow
             var watch = System.Diagnostics.Stopwatch.StartNew();
             while (true)
             {
-                if (await Task.Run(PlayerSettings.IsRunning)) { _observed = true; break; }
+                var player = await Task.Run(() =>
+                {
+                    var all = PlayerIdentity.Running();
+                    var fresh = all.Where(p => !prior.ContainsKey(p)).Take(2).ToArray();
+                    if (fresh.Length == 1) return new PlayerGameWatch(fresh[0], since, expected);
+                    if (fresh.Length == 0 && all.Length == 1 && prior.TryGetValue(all[0], out var reused))
+                    {
+                        reused.Poll(); // only a new matching join proves an already-running client changed game
+                        if (reused.Joined && !reused.Ended) return reused;
+                    }
+                    return null;
+                });
+                if (player != null) { _observedPlayer = player; _observed = true; break; }
                 if (watch.ElapsedMilliseconds >= 5000) break;
                 if (!Progress.IsOpen && watch.ElapsedMilliseconds >= 120) Progress.IsOpen = true;
                 await Task.Delay(watch.ElapsedMilliseconds < 800 ? 80 : 250);
@@ -184,10 +201,18 @@ public partial class LaunchWindow
             }
         }
         catch (Core.FastFlags.FlagException ex) { Report(ex.Message); }
-        finally { Progress.IsOpen = false; _model.PropertyChanged -= Changed; }
+        finally
+        {
+            foreach (var old in prior.Values) if (old != _observedPlayer) old.Close();
+            Progress.IsOpen = false;
+            _model.PropertyChanged -= Changed;
+        }
     }
     private readonly DiscordPresence _discord = new();
-    private readonly System.Windows.Threading.DispatcherTimer _playerTimer = new() { Interval = TimeSpan.FromSeconds(10) };
+    private readonly System.Windows.Threading.DispatcherTimer _playerTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private PlayerGameWatch? _watch, _observedPlayer, _polling;
+    private bool _browserGame, _accountChanged;
+    private long _launchAccount;
     private Place? _playing;
     private DateTimeOffset _started;
     private bool _inTray, _trayAvailable;
@@ -206,61 +231,136 @@ public partial class LaunchWindow
         if (_options.DiscordId == id && _options.Rpc == rpc)
         {
             DiscordHint.Text = Words.T(!rpc.Enabled ? "Discord отключён" : "ID сохранён. Ожидание Discord, если клиент закрыт.");
-            if (id.Length > 0 && _playing != null)
+            if (_watch != null && !_watch.Process.Alive()) { EndPlaying(); return; }
+            if (!rpc.Enabled || !rpc.Join)
             {
-                try { if (!PlayerSettings.IsRunning()) _playing = null; }
-                catch (Core.FastFlags.FlagException) { _playing = null; }
+                _joinCheck?.Cancel();
+                _observedJob = null;
+                if (_inTray && _joinCheck == null) ReleaseReader();
             }
             PublishPresence();
+            if (rpc.Enabled && rpc.Join && _joinCheck == null && !_publicServer) BeginJoinCheck();
         }
     }
 
-    private void CheckPlayer(object? sender, EventArgs e)
+    private async void CheckPlayer(object? sender, EventArgs e)
     {
+        if (_watch is not { } watch) { _playerTimer.Stop(); return; }
+        if (!watch.Process.Alive()) { EndPlaying(); return; }
+        if (_polling == watch) return;
+        _polling = watch;
         try
         {
-            if (PlayerSettings.IsRunning()) return;
-            _playing = null;
-            _joinCheck?.Cancel();
-            if (_inTray) RestoreWindow();
-            _playerTimer.Stop();
-            PublishPresence();
+            await Task.Run(watch.Poll);
+            if (_closed || _watch != watch) return;
+            if (watch.Ended || !watch.Process.Alive() || !_seenJoined && !watch.Joined && DateTimeOffset.UtcNow - _waitingSince > TimeSpan.FromSeconds(60))
+            { EndPlaying(); return; }
+            if (!watch.Joined)
+            {
+                if (_seenJoined) // same process may be reconnecting; never show the old server
+                {
+                    _seenJoined = false; _publicServer = false; _observedJob = null;
+                    _waitingSince = DateTimeOffset.UtcNow;
+                    _joinCheck?.Cancel();
+                    PublishPresence();
+                }
+                return;
+            }
+            bool first = !_seenJoined;
+            if (first) { _seenJoined = true; _started = DateTimeOffset.UtcNow; }
+            bool changedJob = _playing != null && watch.Instance is { } current && _observedJob != current;
+            if (changedJob && watch.Instance is { } exact)
+            {
+                _observedJob = exact;
+                if (_playing != null && Core.Launch.LaunchTarget.TryParse(_playing.Target, out var target, out _))
+                {
+                    _publicServer &= target.JobId == exact;
+                    if (!_browserGame || _allowBrowserJoin)
+                        _playing = _playing with { Target = $"{target.PlaceId}:{exact:D}" };
+                }
+            }
+            if (first || changedJob) { PublishPresence(); if (CanCheckJoin()) BeginJoinCheck(); }
         }
-        catch (Core.FastFlags.FlagException) { }
+        finally { if (_polling == watch) _polling = null; }
     }
 
-    private async void AfterLaunch(Place visit, bool publicServer)
+    private void EndPlaying()
+    {
+        bool restore = _inTray && !_browserGame;
+        _joinCheck?.Cancel();
+        _joinCheck = null;
+        _playing = null;
+        _publicServer = false;
+        _observedJob = null;
+        _watch?.Close();
+        _watch = null;
+        _playerTimer.Stop();
+        PublishPresence(); // queue CLEAR before any slow window/WebView restoration
+        if (_inTray) ReleaseReader();
+        if (restore) RestoreWindow();
+    }
+
+    private bool _allowBrowserJoin, _seenJoined;
+    private DateTimeOffset _waitingSince;
+    private Guid? _observedJob;
+
+    private void AfterLaunch(Place visit, bool publicServer, bool browser = false, int? browserPid = null, bool allowBrowserJoin = false)
     {
         if (_closed) return;
+        PlayerGameWatch? watch;
+        if (browser)
+        {
+            var process = PlayerIdentity.Running().FirstOrDefault(p => p.Pid == browserPid);
+            if (process.Pid <= 0) return; // browser dispatch itself is not evidence that a Player launched
+            long? expected = Core.Launch.LaunchTarget.TryParse(visit.Target, out var target, out _) ? target.PlaceId : null;
+            watch = new PlayerGameWatch(process, DateTime.FromFileTimeUtc(process.Created), expected);
+        }
+        else { watch = _observedPlayer; _observedPlayer = null; }
+        if (watch == null || !watch.Process.Alive()) { watch?.Close(); return; }
         _joinCheck?.Cancel();
+        _joinCheck = null;
+        _watch?.Close();
+        _watch = watch;
+        _browserGame = browser;
+        _allowBrowserJoin = browser && allowBrowserJoin;
+        _seenJoined = false;
+        _waitingSince = DateTimeOffset.UtcNow;
+        _accountChanged = false;
+        _launchAccount = browser ? 0 : _rpcUser;
+        _observedJob = null;
         if (_games.Games.TryGetValue(visit.Id, out var game)) visit = visit with { Name = game.Name };
-        _publicServer = publicServer;
+        _publicServer = !browser && publicServer;
         _playing = visit;
         _started = DateTimeOffset.UtcNow;
+        _playerTimer.Start();
+        if (!browser && _options.Behavior == 2) { Close(); return; }
         PublishPresence();
-        if (_options.Behavior == 2) { Close(); return; }
-        using var check = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        _joinCheck = check;
-        var session = _session;
-        bool verify = !publicServer && session != null && _options.Rpc is { Enabled:true, Join:true };
-        if (_options.Behavior == 3 && _trayAvailable) HideToTray(verify);
-        else
+        if (browser && !IsVisible && !_inTray && _trayAvailable) HideToTray(false);
+        else if (!browser && _options.Behavior == 3 && _trayAvailable) HideToTray(false);
+        else if (!browser)
         {
             if (_options.Behavior is 1 or 3) WindowState = WindowState.Minimized;
             if (_page < 2 && !_games.Games.ContainsKey(visit.Id)) RefreshSession();
         }
-        try
-        {
-            if (verify) await VerifyJoinAsync(visit, session!, check.Token);
-        }
-        finally
-        {
-            if (_joinCheck == check)
-            {
-                _joinCheck = null;
-                if (_inTray && !_closed && _session == session) ReleaseReader();
-            }
-        }
+        if (_inTray) ReleaseReader();
+    }
+
+    private bool CanCheckJoin() => _seenJoined && _playing != null && !_accountChanged && !_publicServer &&
+        _options.Rpc is { Enabled:true, Join:true } && DiscordPresence.ValidId(_options.DiscordId ?? "") &&
+        Core.Launch.LaunchTarget.TryParse(_playing.Target, out var t, out _) &&
+        DiscordPresence.CanVerifyObservedJob(_observedJob, t.JobId, _browserGame, _allowBrowserJoin);
+
+    private async void BeginJoinCheck()
+    {
+        _joinCheck?.Cancel();
+        _joinCheck = null;
+        if (!CanCheckJoin() || _playing is not { } visit || _observedJob is not { } job) return;
+        // Both entry points now have a job confirmed by this exact Player process.
+        // Only a public listing can make it joinable; an account reader isn't needed.
+        using var check = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        _joinCheck = check;
+        try { await VerifyBrowserJoinAsync(visit, job, check.Token); }
+        finally { if (_joinCheck == check) _joinCheck = null; }
     }
 
     private ApiLimits? _savedLimits;
@@ -294,7 +394,7 @@ public partial class LaunchWindow
             _view.Dispose();
             _view = null!;
         }
-        // An optional one-shot presence check owns the reader for at most 10 seconds.
+        // A bounded join check may retain its reader while the dashboard is suspended.
         if (!checkingJoin) ReleaseReader();
         _pictures.Clear();
         _sessionData = null;
@@ -305,7 +405,7 @@ public partial class LaunchWindow
         ClearGames();
     }
 
-    private void RestoreWindow()
+    internal void RestoreWindow()
     {
         if (_closed) return;
         bool resume = _inTray;
@@ -315,6 +415,7 @@ public partial class LaunchWindow
             _joinCheck?.Cancel();
             ReleaseReader();
             ResetSession(restoring: true);
+            if (CanCheckJoin()) BeginJoinCheck();
             _timer.Start();
             UpdateLimits();
             Render();

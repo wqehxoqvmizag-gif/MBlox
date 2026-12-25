@@ -1,0 +1,285 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security;
+using Microsoft.Win32;
+
+namespace MBlox.Desktop.Windows;
+
+// The browser sends the normal roblox-player Play URI. This class never asks for
+// credentials, stores the URI, sends it over HTTP, or rewrites it as CLI switches.
+internal static class BrowserProtocol
+{
+    private const string Prefix = "roblox-player:1+";
+    private const string PlayerName = "RobloxPlayerBeta.exe";
+    private const string ProgId = "MBlox.RobloxPlayer";
+    private const string Classes = @"Software\Classes\" + ProgId;
+    private const string Capabilities = @"Software\MBlox\BrowserCapabilities";
+    private const string Registered = @"Software\RegisteredApplications";
+    private const string AppName = "MBlox";
+
+    // Supported website Play fields only. Other protocols, Studio and future
+    // unrecognised switches must not turn M|B into a general-purpose launcher.
+    private static readonly HashSet<string> Fields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "launchmode", "gameinfo", "launchtime", "placelauncherurl", "browsertrackerid",
+        "robloxLocale", "gameLocale", "channel", "LaunchExp"
+    };
+
+    internal static bool IsValidLaunch(string? raw) => TryReadLaunch(raw, out _);
+
+    internal static bool TryReadLaunch(string? raw, out long? placeId) => TryReadLaunch(raw, out placeId, out _);
+
+    // Permission to try an independent public-server lookup; never proof that this is public.
+    internal static bool IsOrdinaryPublicLaunch(string? raw) =>
+        TryReadLaunch(raw, out _, out bool ordinary) && ordinary;
+
+    private static bool TryReadLaunch(string? raw, out long? placeId, out bool ordinary)
+    {
+        placeId = null;
+        ordinary = false;
+        // Reserve headroom for the quoted executable in the Win32 command line.
+        if (raw is not { Length: > 0 and <= 24000 } ||
+            !raw.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) ||
+            raw.Any(c => c <= ' ' || c >= 127 || c is '"' or '\\' or '<' or '>')) return false;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tail = raw.AsSpan(Prefix.Length);
+        long? candidate = null;
+        bool publicLookupEligible = false;
+        foreach (var range in tail.Split('+'))
+        {
+            var field = tail[range];
+            int i = field.IndexOf(':');
+            if (i is < 1 or > 32) return false;
+            string name = field[..i].ToString();
+            if (!Fields.Contains(name) || !seen.Add(name)) return false;
+            var value = field[(i + 1)..];
+            if (name.Equals("launchmode", StringComparison.OrdinalIgnoreCase) &&
+                !value.Equals("play", StringComparison.OrdinalIgnoreCase)) return false;
+            if (name.Equals("placelauncherurl", StringComparison.OrdinalIgnoreCase) &&
+                !ReadPlaceEndpoint(value, out candidate, out publicLookupEligible)) return false;
+            // Do not decode/copy gameinfo or extract user, private-server or tracking fields.
+        }
+        if (!seen.Contains("launchmode")) return false;
+        placeId = candidate;
+        ordinary = publicLookupEligible;
+        return true;
+    }
+
+    private static bool ReadPlaceEndpoint(ReadOnlySpan<char> value, out long? placeId, out bool ordinary)
+    {
+        placeId = null;
+        ordinary = false;
+        string decoded = value.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? value.ToString() : Uri.UnescapeDataString(value.ToString());
+        if (decoded.Any(c => char.IsControl(c) || c is '\\' or '"' or '#') ||
+            !Uri.TryCreate(decoded, UriKind.Absolute, out var endpoint) || endpoint.Scheme != "https" ||
+            !endpoint.IsDefaultPort || endpoint.UserInfo.Length != 0 ||
+            endpoint.Host is not ("www.roblox.com" or "assetgame.roblox.com") ||
+            !endpoint.AbsolutePath.Equals("/game/placelauncher.ashx", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        long? id = null;
+        bool clean = true, ambiguousId = false;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var query = endpoint.Query.AsSpan().TrimStart('?');
+        foreach (var range in query.Split('&'))
+        {
+            var pair = query[range];
+            int eq = pair.IndexOf('=');
+            if (eq <= 0) { clean = false; continue; }
+            var key = pair[..eq];
+            var v = pair[(eq + 1)..];
+            if (key.Equals("placeId", StringComparison.OrdinalIgnoreCase))
+            {
+                if (id.HasValue || !long.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ||
+                    n <= 0) ambiguousId = true;
+                else id = n;
+            }
+            else if (!clean) continue; // still seek a safe placeId, never inspect private values
+            else if (key.Equals("request", StringComparison.OrdinalIgnoreCase))
+                clean = v.SequenceEqual("RequestGame");
+            else if (key.Equals("isPlayTogetherGame", StringComparison.OrdinalIgnoreCase))
+                clean = v.Equals("false", StringComparison.OrdinalIgnoreCase);
+            else if (key.Equals("referredByPlayerId", StringComparison.OrdinalIgnoreCase))
+                clean = v.SequenceEqual("0");
+            else if (key.Equals("browserTrackerId", StringComparison.OrdinalIgnoreCase))
+                clean = v.Length is > 0 and <= 20 && v.IndexOfAnyExceptInRange('0', '9') < 0;
+            else if (key.Equals("joinAttemptId", StringComparison.OrdinalIgnoreCase))
+                clean = Guid.TryParseExact(v, "D", out _);
+            else if (key.Equals("joinAttemptOrigin", StringComparison.OrdinalIgnoreCase))
+                clean = v.SequenceEqual("PlayButton");
+            else clean = false; // includes VIP, reserved, specific instance, follow, launch data and future fields
+            if (clean && !seen.Add(key.ToString())) clean = false;
+        }
+        placeId = ambiguousId ? null : id;
+        ordinary = clean && placeId.HasValue && seen.Contains("request");
+        return true;
+    }
+
+    internal static bool TryForward(string raw, out long? placeId) => TryForward(raw, out placeId, out _);
+
+    internal static bool TryForward(string raw, out long? placeId, out int? launchedPid)
+    {
+        placeId = null;
+        launchedPid = null;
+        if (!OperatingSystem.IsWindows() || !TryReadLaunch(raw, out long? candidatePlace)) return false;
+        try
+        {
+            string[] roots = WindowsPlayerLocator.InstallRoots().Where(r => r.Length != 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            foreach (string path in CandidatePlayers(roots).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!IsStockPlayer(path, roots)) continue;
+                // Keep the exact file (not only the filename) stable through CreateProcess.
+                using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (!BrowserProtocolTrust.IsRobloxPublisher(locked)) continue;
+                using var process = Process.Start(PlayerStartInfo(path, raw));
+                if (process == null) return false;
+                launchedPid = process.Id;
+                placeId = candidatePlace;
+                return true; // one activation, one dispatch
+            }
+        }
+        catch (Exception e) when (IsExpected(e)) { }
+        return false;
+    }
+
+    internal static ProcessStartInfo PlayerStartInfo(string path, string raw)
+    {
+        var info = new ProcessStartInfo(path) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path)! };
+        info.ArgumentList.Add(raw);
+        return info;
+    }
+
+    private static IEnumerable<string> CandidatePlayers(string[] roots)
+    {
+        // Different from roblox-player: this query doesn't resolve straight back to M|B.
+        var registered = new WindowsPlayerLocator().Find().Path;
+        if (registered != null && Path.IsPathFullyQualified(registered) && Path.GetDirectoryName(registered) is string dir)
+            yield return Path.Combine(dir, PlayerName);
+
+        // A custom roblox:// handler can coexist. Only consider official stock installation
+        // trees, never a basename on PATH, a command string, the shell or another launcher.
+        foreach (string root in roots)
+        {
+            var versions = new DirectoryInfo(Path.Combine(root, "Roblox", "Versions"));
+            if (!versions.Exists || IsLink(versions) || IsLink(versions.Parent!)) continue;
+            foreach (var version in versions.EnumerateDirectories("version-*").Where(v => !IsLink(v))
+                         .OrderByDescending(v => v.LastWriteTimeUtc))
+                yield return Path.Combine(version.FullName, PlayerName);
+        }
+    }
+
+    internal static bool IsStockPlayer(string path, IEnumerable<string> roots)
+    {
+        if (!Path.IsPathFullyQualified(path)) return false;
+        var file = new FileInfo(path);
+        var dir = file.Directory;
+        if (!file.Exists || !file.Name.Equals(PlayerName, StringComparison.OrdinalIgnoreCase) ||
+            dir?.Parent?.Parent == null || !dir.Name.StartsWith("version-", StringComparison.OrdinalIgnoreCase) ||
+            !roots.Any(root => string.Equals(Path.Combine(root, "Roblox", "Versions"), dir.Parent.FullName,
+                 StringComparison.OrdinalIgnoreCase))) return false;
+        return !IsLink(file) && !IsLink(dir) && !IsLink(dir.Parent) && !IsLink(dir.Parent.Parent);
+    }
+
+    private static bool IsLink(FileSystemInfo node) => (node.Attributes & FileAttributes.ReparsePoint) != 0;
+
+    // Registration adds only a candidate, never the default. Windows owns the user's choice.
+    // These functions are invoked only by explicit UI actions / uninstall, not startup.
+    internal static bool RegisterCandidate()
+    {
+        if (!OperatingSystem.IsWindows() || CurrentCommand() is not string command) return false;
+        try
+        {
+            using var user = Registry.CurrentUser;
+            using (var prior = user.OpenSubKey(Classes))
+                if (prior != null && !HasCommand(prior, command)) return false;
+            using (var priorCaps = user.OpenSubKey(Capabilities))
+                if (priorCaps != null &&
+                    !SameValue(priorCaps.GetValue("OwnerCommand"), command)) return false;
+            using var apps = user.CreateSubKey(Registered);
+            if (apps.GetValue(AppName) is object old && !SameValue(old, Capabilities)) return false;
+
+            using var prog = user.CreateSubKey(Classes);
+            prog.SetValue(null, "M|B Roblox Player");
+            prog.SetValue("URL Protocol", "");
+            using (var open = prog.CreateSubKey(@"shell\open\command")) open.SetValue(null, command);
+            using (var icon = prog.CreateSubKey("DefaultIcon")) icon.SetValue(null, $"\"{Environment.ProcessPath}\",0");
+            using var caps = user.CreateSubKey(Capabilities);
+            caps.SetValue("OwnerCommand", command);
+            caps.SetValue("ApplicationName", AppName);
+            caps.SetValue("ApplicationDescription", "Open Roblox website Play links through M|B.");
+            using (var urls = caps.CreateSubKey("URLAssociations")) urls.SetValue("roblox-player", ProgId);
+            apps.SetValue(AppName, Capabilities);
+            NotifyAssociationChange();
+            return true;
+        }
+        catch (Exception e) when (IsExpected(e)) { return false; }
+    }
+
+    internal static bool UnregisterCandidate()
+    {
+        if (!OperatingSystem.IsWindows() || CurrentCommand() is not string command) return false;
+        try
+        {
+            using var user = Registry.CurrentUser;
+            using (var prog = user.OpenSubKey(Classes))
+                if (prog == null || !HasCommand(prog, command)) return false;
+            using (var caps = user.OpenSubKey(Capabilities))
+                if (caps != null && !SameValue(caps.GetValue("OwnerCommand"), command)) return false;
+            using var apps = user.OpenSubKey(Registered, writable: true);
+            if (SameValue(apps?.GetValue(AppName), Capabilities)) apps!.DeleteValue(AppName, false);
+            user.DeleteSubKeyTree(Capabilities, throwOnMissingSubKey: false);
+            user.DeleteSubKeyTree(Classes, throwOnMissingSubKey: false);
+            NotifyAssociationChange();
+            return true;
+        }
+        catch (Exception e) when (IsExpected(e)) { return false; }
+    }
+
+    private static bool SameValue(object? value, string expected) =>
+        value is string text && text.Equals(expected, StringComparison.OrdinalIgnoreCase);
+
+    [SupportedOSPlatform("windows")]
+    private static bool HasCommand(RegistryKey key, string expected)
+    {
+        using var entry = key.OpenSubKey(@"shell\open\command");
+        return string.Equals(entry?.GetValue(null, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string,
+            expected, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? CurrentCommand() =>
+        Environment.ProcessPath is string exe && File.Exists(exe) ? RegistrationCommand(exe) : null;
+
+    internal static string? RegistrationCommand(string exe) =>
+        Path.IsPathFullyQualified(exe) && !exe.StartsWith(@"\\", StringComparison.Ordinal) &&
+        Path.GetFileName(exe).Equals("MBlox.exe", StringComparison.OrdinalIgnoreCase) &&
+        !exe.Any(c => char.IsControl(c) || c is '"' or '%') ? $"\"{exe}\" \"%1\"" : null;
+
+    internal static bool OpenDefaultApps()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try
+        {
+            string settings = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+                ? "ms-settings:defaultapps?registeredAppUser=MBlox" : "ms-settings:defaultapps";
+            using var process = Process.Start(new ProcessStartInfo(settings) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception e) when (IsExpected(e)) { return false; }
+    }
+
+    private static bool IsExpected(Exception e) => e is IOException or UnauthorizedAccessException or SecurityException
+        or Win32Exception or InvalidOperationException or ArgumentException or NotSupportedException
+        or ExternalException or EntryPointNotFoundException or DllNotFoundException;
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int eventId, uint flags, nint item1, nint item2);
+    private static void NotifyAssociationChange() => SHChangeNotify(0x08000000, 0, 0, 0);
+}

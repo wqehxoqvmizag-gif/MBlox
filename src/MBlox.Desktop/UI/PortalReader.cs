@@ -102,40 +102,153 @@ internal sealed class PortalReader(Func<string, object?, CancellationToken, Task
         }
     }
 
-    internal static async Task<Guid?> ConfirmPublicAsync(long placeId, Guid? job, long account,
-        Func<CancellationToken, Task<PortalItem?>> currentUser,
-        Func<string, CancellationToken, Task<JsonElement>> get, CancellationToken token)
+    // This is the account's own explicitly shared in-game destination. No lookup by name,
+    // other player, thumbnails or server tokens, and no cached session after the game changes.
+    internal async Task<PortalItem?> SelfPresenceAsync(long account, CancellationToken token)
     {
-        if (placeId <= 0) return null;
-        if (job == null && account > 0)
+        if (account <= 0) return null;
+        var presence = await PresenceAsync(account, [account], token, force: true);
+        foreach (var row in presence.GetProperty("userPresences").EnumerateArray())
         {
-            for (int attempt = 0; attempt < 2; attempt++)
-            {
-                var user = await currentUser(token);
-                if (user?.Id != account || user.Destination?.PlaceId != placeId) continue;
-                job = user.Destination.JobId;
-                break;
-            }
-        }
-        if (job == null || job == Guid.Empty) return null;
-        string? cursor = null;
-        for (int page = 0; page < 3; page++)
-        {
-            var response = await get(ServersUrl(placeId, cursor), token);
-            token.ThrowIfCancellationRequested();
-            if (PublicServer.Parse(response).Any(row => row.Id == job)) return job;
-            var next = response.TryGetProperty("nextPageCursor", out var c) ? c.GetString() : null;
-            if (string.IsNullOrEmpty(next) || next == cursor) break;
-            cursor = next;
+            if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("userId", out var user) || user.ValueKind != JsonValueKind.Number ||
+                !user.TryGetInt64(out var id) || id != account ||
+                !row.TryGetProperty("userPresenceType", out var type) || type.ValueKind != JsonValueKind.Number ||
+                !type.TryGetInt32(out var status) || status != 2 ||
+                !row.TryGetProperty("placeId", out var place) || place.ValueKind != JsonValueKind.Number ||
+                !place.TryGetInt64(out var placeId) || placeId <= 0 ||
+                !row.TryGetProperty("gameId", out var job) || job.ValueKind != JsonValueKind.String ||
+                !MBlox.Core.Launch.LaunchTarget.TryParse($"{placeId}:{job.GetString()}", out var target, out _))
+                continue;
+            return new PortalItem(id, "", "", true) { InGame = true, Destination = target };
         }
         return null;
     }
 
-    internal static string ServersUrl(long place, string? cursor)
+    // One opt-in search, bounded by both the caller's lifetime and a request budget. A miss,
+    // hidden presence, throttling or a changed session never becomes evidence of a public job.
+    internal static async Task<Guid?> ConfirmPublicAsync(long placeId, Guid? job, long account,
+        Func<CancellationToken, Task<PortalItem?>> currentUser,
+        Func<string, CancellationToken, Task<JsonElement>> get, CancellationToken token,
+        Func<TimeSpan, CancellationToken, Task>? wait = null, Action<string>? trace = null)
+    {
+        token.ThrowIfCancellationRequested();
+        bool fromSelf = job == null;
+        if (placeId <= 0 || job == Guid.Empty || (fromSelf && account <= 0)) return null;
+        wait ??= Task.Delay;
+        int retries = 2;  // shared across presence and all pages, never per page
+        Guid? Miss(string reason) { trace?.Invoke("Discord Join: " + reason); return null; }
+
+        async Task<T> Read<T>(Func<CancellationToken, Task<T>> read)
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    var value = await read(token);
+                    token.ThrowIfCancellationRequested();
+                    return value;
+                }
+                catch (Exception ex) when (retries > 0 && (ex switch {
+                    PortalHttpException http => http.StatusCode is 429 or 408 or >= 500 and <= 599,
+                    IOException or TimeoutException => true, _ => false }))
+                {
+                    int seconds = ex is PortalHttpException { StatusCode: 429 } limit
+                        ? (limit.RetryAfterSeconds > 0 ? limit.RetryAfterSeconds : 60) : 3 * (3 - retries);
+                    if (seconds > 90) throw; // stay within the verification window, never retry early
+                    --retries;
+                    await wait(TimeSpan.FromSeconds(seconds), token);
+                }
+            }
+        }
+
+        async Task<Guid?> SharedJob()
+        {
+            var user = await Read(currentUser);
+            return user is { InGame: true, Destination: { JobId: { } id } target } &&
+                user.Id == account && target.PlaceId == placeId && id != Guid.Empty ? id : null;
+        }
+
+        try
+        {
+            if (fromSelf)
+            {
+                // Presence commonly lags process startup. An early place with no job isn't final.
+                foreach (int seconds in new[] { 0, 2, 4, 8, 15, 20 })
+                {
+                    if (seconds != 0) await wait(TimeSpan.FromSeconds(seconds), token);
+                    job = await SharedJob();
+                    if (job.HasValue) break;
+                }
+                if (!job.HasValue) return Miss("no matching shared in-game destination");
+            }
+
+            // Cover both busy and quiet ends rather than just the least-populated first 150.
+            // Each sort order owns its own opaque cursor. Never probe a private join endpoint.
+            string?[] cursors = [null, null];
+            HashSet<string>[] seen = [new(StringComparer.Ordinal), new(StringComparer.Ordinal)];
+            bool refreshed = false;
+            for (int page = 0; page < 24; page++)
+            {
+                int side = page % 2;
+                if (page > 0) await wait(TimeSpan.FromSeconds(2), token);
+                string url = ServersUrl(placeId, cursors[side], joinScan: true, descending: side == 0);
+                var response = await Read(ct => get(url, ct));
+                if (response.GetProperty("data").EnumerateArray().Any(row =>
+                    row.ValueKind == JsonValueKind.Object && row.TryGetProperty("id", out var key) &&
+                    key.ValueKind == JsonValueKind.String && Guid.TryParseExact(key.GetString(), "D", out var listed) &&
+                    listed == job))
+                {
+                    // A long listing may outlive the account's actual visit.
+                    if (fromSelf && await SharedJob() != job) return Miss("shared destination changed");
+                    trace?.Invoke("Discord Join: public server confirmed");
+                    return job;
+                }
+                var next = response.TryGetProperty("nextPageCursor", out var c) && c.ValueKind == JsonValueKind.String
+                    ? c.GetString() : null;
+                if (string.IsNullOrEmpty(next))
+                {
+                    if (refreshed || page > 3) return Miss("not in the public list");
+                    // On a small place, a newly launched server may not yet be listed.
+                    refreshed = true;
+                    Array.Clear(cursors);
+                    foreach (var lane in seen) lane.Clear();
+                    await wait(TimeSpan.FromSeconds(8), token);
+                    continue;
+                }
+                if (next.Length > 2048 || !seen[side].Add(next)) return Miss("invalid or repeated public cursor");
+                cursors[side] = next;
+            }
+            return Miss("public lookup budget reached");
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or JsonException or KeyNotFoundException
+            or InvalidOperationException or FormatException or ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            token.ThrowIfCancellationRequested();
+            return Miss(ex is PortalHttpException http ? $"HTTP {http.StatusCode}" : "verification unavailable");
+        }
+    }
+
+    internal static string ServersUrl(long place, string? cursor, bool joinScan = false, bool descending = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(place);
-        return $"https://games.roblox.com/v1/games/{place}/servers/Public?sortOrder=Asc&limit=50"
+        return $"https://games.roblox.com/v1/games/{place}/servers/Public?sortOrder={(descending ? "Desc" : "Asc")}&limit={(joinScan ? 100 : 50)}"
             + (string.IsNullOrEmpty(cursor) ? "" : "&cursor=" + Uri.EscapeDataString(cursor));
+    }
+
+    internal static string? GameNameForUniverse(JsonElement response, long universe)
+    {
+        if (universe <= 0 || !response.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+            return null;
+        foreach (var row in data.EnumerateArray())
+        {
+            if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("id", out var id) ||
+                id.ValueKind != JsonValueKind.Number || !id.TryGetInt64(out long key) || key != universe ||
+                !row.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String) continue;
+            var text = name.GetString()?.Trim();
+            if (text is { Length: > 0 and <= 128 } && !text.Any(char.IsControl)) return text;
+        }
+        return null;
     }
 
     private SessionData? _avatar;

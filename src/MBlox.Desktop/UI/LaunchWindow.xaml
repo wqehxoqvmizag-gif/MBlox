@@ -239,6 +239,16 @@
         <RadioButton Name="ExitApp" Style="{StaticResource Segment}" Content="{DynamicResource PanelClose}" Click="Behavior" Tag="2"/></StackPanel>
         <TextBlock Text="{DynamicResource Text40}" VerticalAlignment="Center"/>
        </DockPanel></Border>
+       <Border Style="{StaticResource Section}"><DockPanel>
+        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+         <Button Content="{DynamicResource BrowserEnable}" Click="BrowserRegister"/>
+         <Button Content="{DynamicResource BrowserDefaults}" Click="BrowserDefaults" Margin="0,6,0,0"/>
+        </StackPanel>
+        <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+         <TextBlock Text="{DynamicResource BrowserTitle}" FontWeight="SemiBold"/>
+         <TextBlock Text="{DynamicResource BrowserHint}" TextWrapping="Wrap" Style="{StaticResource Muted}"/>
+        </StackPanel>
+       </DockPanel></Border>
        <CheckBox Style="{StaticResource Switch}" Name="Probe" Content="{DynamicResource Text44}" Click="ChangeProbe"/>
        <Border Style="{StaticResource Section}"><DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Content="{DynamicResource Text45}" Click="ClearCache" Tag="art"/></StackPanel>

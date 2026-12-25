@@ -70,3 +70,22 @@ begin
       Result := CustomMessage('InvalidTarget');
   end;
 end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Expected, RegisteredCommand, OwnerCommand, RegisteredPath: String;
+begin
+  if CurUninstallStep <> usUninstall then exit;
+  // Remove only this installation's optional browser integration. Windows owns
+  // UserChoice; never modify Roblox's original protocol or another launcher.
+  Expected := '"' + ExpandConstant('{app}\MBlox.exe') + '" "%1"';
+  if not RegQueryStringValue(HKCU, 'Software\Classes\MBlox.RobloxPlayer\shell\open\command', '', RegisteredCommand)
+    or (CompareText(RegisteredCommand, Expected) <> 0) then exit;
+  if not RegQueryStringValue(HKCU, 'Software\MBlox\BrowserCapabilities', 'OwnerCommand', OwnerCommand)
+    or (CompareText(OwnerCommand, Expected) <> 0) then exit;
+  if RegQueryStringValue(HKCU, 'Software\RegisteredApplications', 'MBlox', RegisteredPath)
+     and (CompareText(RegisteredPath, 'Software\MBlox\BrowserCapabilities') = 0) then
+    RegDeleteValue(HKCU, 'Software\RegisteredApplications', 'MBlox');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\MBlox\BrowserCapabilities');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\MBlox.RobloxPlayer');
+end;

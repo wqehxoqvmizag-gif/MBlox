@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.IO.Pipes;
 using System.Text.Json;
+using System.Threading.Channels;
 
 namespace MBlox.Desktop.UI;
 
@@ -23,16 +24,27 @@ internal sealed record RpcCard(string Details, string State, string? Cover, stri
     }
 }
 
-internal sealed class DiscordPresence : IDisposable
+internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDisposable
 {
     internal enum Connection { Disabled, Connecting, Connected, Offline }
     internal event Action? ConnectionChanged;
-    private sealed class Attempt : CancellationTokenSource
+    // One writer owns activity for a PID. A replacement app waits for the old
+    // connection to clear before it can advertise; card edits reuse the connection.
+    private sealed class Attempt(string id, object activity) : CancellationTokenSource
     {
-        public volatile Connection State = Connection.Connecting;
+        internal readonly string Id = id;
+        internal volatile object Latest = activity;
+        internal readonly Channel<bool> Changes = Channel.CreateBounded<bool>(1);
+        internal volatile Connection State = Connection.Connecting;
     }
+    private readonly object _gate = new();
+    private Task _worker = Task.CompletedTask;
     private volatile Attempt? _active;
     internal Connection Status => _active?.State ?? Connection.Disabled;
+    internal static bool CanPublish(bool gameObserved, RpcOptions? options, string? id) =>
+        gameObserved && options?.Enabled == true && !string.IsNullOrEmpty(id) && ValidId(id);
+    internal static bool CanVerifyObservedJob(Guid? observed, Guid? target, bool browser, bool allowBrowserJoin) =>
+        observed.HasValue && observed != Guid.Empty && target == observed && (!browser || allowBrowserJoin);
     internal static bool ValidId(string id) => id.Length is >= 17 and <= 20 &&
         id[0] != '0' && id.All(char.IsAsciiDigit) && ulong.TryParse(id, out _);
 
@@ -57,10 +69,10 @@ internal sealed class DiscordPresence : IDisposable
     internal static RpcCard Card(RpcOptions options, string? game, long? placeId, Guid? job, DateTimeOffset started,
         bool publicServer, string? nick, string? avatar, string? cover)
     {
-        bool playing = game != null && placeId > 0;
-        bool instance = playing && job.HasValue && job.Value != Guid.Empty;
+        bool playing = game != null;
+        bool instance = playing && placeId > 0 && job.HasValue && job.Value != Guid.Empty;
         var state = options.Nick && !string.IsNullOrWhiteSpace(nick) ? "@" + nick : playing ? "M|B" : "Launcher";
-        if (options.Server && instance) state += $" · Server {job!.Value.ToString("D")[..8]}";
+        if (options.Server && publicServer && instance) state += $" · Server {job!.Value.ToString("D")[..8]}";
         var join = options.Join && publicServer && instance
             ? $"https://www.roblox.com/games/start?placeId={placeId}&gameInstanceId={job:D}" : null;
         return new RpcCard(playing ? (game!.Length < 2 ? $"Roblox · {game}" : game) : "M|B", state,
@@ -70,75 +82,198 @@ internal sealed class DiscordPresence : IDisposable
 
     public void Set(string clientId, object activity)
     {
-        Dispose();
-        if (!ValidId(clientId)) return;
-        var source = _active = new Attempt();
+        if (!ValidId(clientId)) { Clear(); return; }
+        lock (_gate)
+        {
+            if (_active is { } current && current.Id == clientId)
+            {
+                current.Latest = activity;
+                current.Changes.Writer.TryWrite(true); // Coalesce metadata changes during an ACK.
+                return;
+            }
+            var previous = StopLocked();
+            var attempt = _active = new Attempt(clientId, activity);
+            _worker = Task.Run(async () => { await previous; await RunAsync(attempt); });
+        }
+        ConnectionChanged?.Invoke();
+    }
+
+    private Task StopLocked()
+    {
+        var old = _active;
+        _active = null;
+        old?.Cancel();
+        return _worker;
+    }
+
+    private async Task RunAsync(Attempt source)
+    {
         void Report(Connection state)
         {
             source.State = state;
             if (_active == source) ConnectionChanged?.Invoke();
         }
         var token = source.Token;
-        _ = Task.Run(async () =>
+        try
         {
-            try
+            while (!token.IsCancellationRequested)
             {
-                while (!token.IsCancellationRequested)
+                try
                 {
-                    try
+                    Report(Connection.Connecting);
+                    for (int i = 0; i < 10; i++)
                     {
-                        Report(Connection.Connecting);
-                        for (int i = 0; i < 10; i++)
-                        {
-                            token.ThrowIfCancellationRequested();
-                            using var pipe = new NamedPipeClientStream(".", $"discord-ipc-{i}", PipeDirection.InOut,
-                                PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
-                            try { await pipe.ConnectAsync(100, token); }
-                            catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException) { continue; }
-                            await CommunicateAsync(pipe, clientId, activity, token, () => Report(Connection.Connected));
-                            break;
-                        }
+                        token.ThrowIfCancellationRequested();
+                        using var pipe = new NamedPipeClientStream(".", pipePrefix + i, PipeDirection.InOut,
+                            PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
+                        try { await pipe.ConnectAsync(100, token); }
+                        catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException) { continue; }
+                        await SessionAsync(pipe, source.Id, () => source.Latest, source.Changes.Reader, token, () => Report(Connection.Connected));
+                        break;
                     }
-                    catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException
-                        or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception) { }
-                    Report(Connection.Offline);
-                    await Task.Delay(TimeSpan.FromSeconds(30), token);
                 }
+                catch (Exception ex) when (TransportError(ex)) { }
+                if (token.IsCancellationRequested) break;
+                Report(Connection.Offline);
+                await Task.Delay(TimeSpan.FromSeconds(5), token);
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            finally { source.Dispose(); }
-        });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_active == source) _active = null;
+                source.Dispose();
+            }
+        }
     }
 
-    internal static async Task CommunicateAsync(Stream pipe, string id, object activity, CancellationToken token, Action? connected = null)
+    private static bool TransportError(Exception ex) => ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException
+        or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception;
+
+    internal static Task CommunicateAsync(Stream pipe, string id, object activity, CancellationToken token, Action? connected = null) =>
+        SessionAsync(pipe, id, () => activity, null, token, connected);
+
+    private static async Task SessionAsync(Stream pipe, string id, Func<object> latest, ChannelReader<bool>? changes,
+        CancellationToken stop, Action? connected)
     {
-        using var handshake = CancellationTokenSource.CreateLinkedTokenSource(token);
-        handshake.CancelAfter(TimeSpan.FromSeconds(5));
-        await WriteAsync(pipe, 0, JsonSerializer.SerializeToUtf8Bytes(new { v = 1, client_id = id }), handshake.Token);
-        bool ready = false;
-        var header = new byte[8];
-        while (true)
+        // Keep a single pending frame read, even when stop interrupts a wait. The
+        // clear ACK may follow an old SET ACK or a partly received PING on this pipe.
+        using var io = new CancellationTokenSource();
+        Task<(int Op, byte[] Body)>? pending = null;
+        bool sent = false, remoteClosed = false, reported = false;
+        async Task<(int Op, byte[] Body)> Next(CancellationToken ct)
         {
-            var ct = ready ? token : handshake.Token;
-            await pipe.ReadExactlyAsync(header, ct);
-            int op = BinaryPrimitives.ReadInt32LittleEndian(header);
-            int length = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4));
-            if (length is < 0 or > 65536) throw new InvalidDataException();
-            var payload = new byte[length];
-            await pipe.ReadExactlyAsync(payload, ct);
-            if (op == 2) return;
-            if (op == 3) { await WriteAsync(pipe, 4, payload, ct); continue; }
-            if (op != 1) continue;
-            using var message = JsonDocument.Parse(payload);
-            if (!message.RootElement.TryGetProperty("evt", out var evt)) continue;
-            if (evt.GetString() == "ERROR") return;
-            if (ready || evt.GetString() != "READY") continue;
-            var command = new { cmd = "SET_ACTIVITY", args = new { pid = Environment.ProcessId, activity },
-                nonce = Guid.NewGuid().ToString("N") };
-            await WriteAsync(pipe, 1, JsonSerializer.SerializeToUtf8Bytes(command), ct);
-            ready = true;
-            connected?.Invoke();
+            pending ??= ReadFrameAsync(pipe, io.Token);
+            var frame = await pending.WaitAsync(ct);
+            pending = null;
+            return frame;
         }
+        async Task<bool> Response(string? nonce, CancellationToken ct)
+        {
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                var (op, body) = await Next(ct);
+                if (op == 2) { remoteClosed = true; return false; }
+                if (op == 3) { await WriteAsync(pipe, 4, body, ct); continue; }
+                if (op != 1) continue;
+                using var msg = JsonDocument.Parse(body);
+                var root = msg.RootElement;
+                var evt = root.TryGetProperty("evt", out var e) ? e.GetString() : null;
+                if (nonce == null)
+                {
+                    if (evt == "ERROR") return false;
+                    if (evt == "READY") return true;
+                }
+                else if (root.TryGetProperty("nonce", out var n) && n.GetString() == nonce)
+                {
+                    if (evt == "ERROR") return false;
+                    if (root.TryGetProperty("cmd", out var cmd) && cmd.GetString() == "SET_ACTIVITY") return true;
+                }
+            }
+        }
+
+        try
+        {
+            using (var handshake = CancellationTokenSource.CreateLinkedTokenSource(stop))
+            {
+                handshake.CancelAfter(TimeSpan.FromSeconds(5));
+                await WriteAsync(pipe, 0, JsonSerializer.SerializeToUtf8Bytes(new { v = 1, client_id = id }), handshake.Token);
+                if (!await Response(null, handshake.Token)) return;
+            }
+            object? previous = null;
+            while (true)
+            {
+                stop.ThrowIfCancellationRequested();
+                while (changes?.TryRead(out _) == true) { }
+                var activity = latest();
+                if (!ReferenceEquals(activity, previous))
+                {
+                    using var ack = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                    ack.CancelAfter(TimeSpan.FromSeconds(5));
+                    var nonce = Guid.NewGuid().ToString("N");
+                    sent = true;
+                    await WriteActivity(pipe, nonce, activity, ack.Token);
+                    if (!await Response(nonce, ack.Token)) return;
+                    if (!reported) { reported = true; connected?.Invoke(); }
+                    previous = activity;
+                }
+
+                // Wait for either a new desired card or Discord (including PING/CLOSE).
+                var changed = changes?.WaitToReadAsync(stop).AsTask();
+                while (true)
+                {
+                    pending ??= ReadFrameAsync(pipe, io.Token);
+                    if (changed != null && await Task.WhenAny(changed, pending).WaitAsync(stop) == changed) break;
+                    var (op, body) = await Next(stop);
+                    if (op == 2) { remoteClosed = true; return; }
+                    if (op == 3) await WriteAsync(pipe, 4, body, stop);
+                }
+            }
+        }
+        finally
+        {
+            if (sent && !remoteClosed)
+            {
+                // CLEAR must use a fresh deadline; the launch token is already cancelled.
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromMilliseconds(850));
+                try
+                {
+                    var nonce = Guid.NewGuid().ToString("N");
+                    await WriteActivity(pipe, nonce, null, cleanup.Token);
+                    if (!await Response(nonce, cleanup.Token) && !remoteClosed)
+                    {
+                        // Clients rejecting the archived SDK's omitted field may expect JSON null.
+                        nonce = Guid.NewGuid().ToString("N");
+                        await WriteActivity(pipe, nonce, null, cleanup.Token, explicitNull: true);
+                        await Response(nonce, cleanup.Token);
+                    }
+                }
+                catch (Exception ex) when (TransportError(ex)) { } // disconnected or unresponsive client
+            }
+            io.Cancel();
+            if (pending != null) _ = pending.ContinueWith(t => { _ = t.Exception; },
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        }
+    }
+
+    private static Task WriteActivity(Stream pipe, string nonce, object? activity, CancellationToken ct, bool explicitNull = false)
+    {
+        object args = activity == null && !explicitNull ? new { pid = Environment.ProcessId } : new { pid = Environment.ProcessId, activity };
+        return WriteAsync(pipe, 1, JsonSerializer.SerializeToUtf8Bytes(new { cmd = "SET_ACTIVITY", args, nonce }), ct);
+    }
+
+    private static async Task<(int Op, byte[] Body)> ReadFrameAsync(Stream stream, CancellationToken token)
+    {
+        var header = new byte[8];
+        await stream.ReadExactlyAsync(header, token);
+        int length = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4));
+        if (length is < 0 or > 65536) throw new InvalidDataException();
+        var body = new byte[length];
+        await stream.ReadExactlyAsync(body, token);
+        return (BinaryPrimitives.ReadInt32LittleEndian(header), body);
     }
 
     private static async Task WriteAsync(Stream stream, int op, byte[] payload, CancellationToken token)
@@ -150,12 +285,22 @@ internal sealed class DiscordPresence : IDisposable
         await stream.WriteAsync(frame, token);
     }
 
+    internal void Clear()
+    {
+        lock (_gate)
+        {
+            if (_active == null) return;
+            StopLocked();
+        }
+        ConnectionChanged?.Invoke();
+    }
+
     public void Dispose()
     {
-        var previous = _active;
-        if (previous == null) return;
-        _active = null;
-        previous.Cancel();
-        ConnectionChanged?.Invoke();
+        Task stopped;
+        lock (_gate) stopped = StopLocked();
+        // On application exit the thread pool may stop immediately. Give the
+        // worker one bounded chance to receive Discord's clear acknowledgement.
+        stopped.Wait(TimeSpan.FromMilliseconds(1250));
     }
 }

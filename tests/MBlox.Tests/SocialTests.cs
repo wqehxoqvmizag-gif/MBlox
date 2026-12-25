@@ -58,7 +58,7 @@ public sealed class SocialTests
                 return Task.FromResult(Json(new { data = new[] { new {
                     id = listed && calls == 2 ? Job : Guid.NewGuid().ToString(), playing = 3, maxPlayers = 10
                 } }, nextPageCursor = "next" }));
-            }, default);
+            }, default, wait: (_, _) => Task.CompletedTask);
         Assert.Equal(allowed ? Guid.Parse(Job) : (Guid?)null, id);
         if (!explicitJob && actualPlace != 123) Assert.Equal(0, calls);
     }

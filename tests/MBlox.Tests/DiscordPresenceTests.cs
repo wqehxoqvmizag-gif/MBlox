@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.IO;
 using System.IO.Pipes;
+using MBlox.Desktop.Windows;
 using System.Text.Json;
 using MBlox.Desktop.UI;
 
@@ -56,6 +58,8 @@ public sealed class DiscordPresenceTests
         Assert.False(connected.Task.IsCompleted);
         await Send(1, new { evt = "READY" });
         var cmd = await Read(1);
+        Assert.False(connected.Task.IsCompleted);
+        await Send(1, new { cmd = "SET_ACTIVITY", nonce = cmd.GetProperty("nonce").GetString() });
         await connected.Task.WaitAsync(token);
         Assert.Equal("SET_ACTIVITY", cmd.GetProperty("cmd").GetString());
         var args = cmd.GetProperty("args");
@@ -121,6 +125,192 @@ public sealed class DiscordPresenceTests
         } });
         Assert.Null(DiscordPresence.ReadIcon(page, 11));
         Assert.Equal("https://tr.rbxcdn.com/icon", DiscordPresence.ReadIcon(page, 42));
+    }
+
+    [Theory]
+    [InlineData(false, true, "123456789012345678", false)]
+    [InlineData(true, false, "123456789012345678", false)]
+    [InlineData(true, true, "", false)]
+    [InlineData(true, true, "123456789012345678", true)]
+    public void LivePublishingRequiresObservedGameAndEnabledValidApp(bool playing, bool enabled, string app, bool expected) =>
+        Assert.Equal(expected, DiscordPresence.CanPublish(playing, new(Enabled: enabled), app));
+
+    [Fact]
+    public void UnknownBrowserGameCanHaveTimerButNeverJoinOrPrivateFields()
+    {
+        var card = DiscordPresence.Card(new(Join:true, Server:true, Nick:true, Avatar:true), "Roblox", null, Guid.NewGuid(),
+            DateTimeOffset.FromUnixTimeSeconds(12345), false, null, null, null);
+        Assert.Equal("Roblox", card.Details);
+        Assert.Equal("M|B", card.State);
+        Assert.Equal(12345, card.Start);
+        Assert.Null(card.Join);
+        Assert.Null(card.Avatar);
+    }
+
+    [Fact]
+    public void PrivateServerIdentifierIsNotLeakedByTheServerLabel()
+    {
+        var job = Guid.NewGuid();
+        var c = DiscordPresence.Card(new(Join:true, Server:true), "Game", 42, job, default, false, null, null, null);
+        Assert.DoesNotContain(job.ToString()[..8], JsonSerializer.Serialize(c.Payload()));
+        Assert.Null(c.Join);
+    }
+
+    [Fact]
+    public void OnlyCurrentSystemLogEventsCanProveAJoinOrLeave()
+    {
+        var start = DateTimeOffset.Parse("2025-01-02T03:04:05Z");
+        var watch = new PlayerGameWatch(new(1, start.ToFileTime()), start, 42);
+        var job = Guid.NewGuid();
+        string prefix = "2025-01-02T03:04:06Z,1.0,12,6 ";
+        watch.ObserveLine(prefix + "[FLog::CreatorOutput] [FLog::SingleSurfaceApp] leaveUGCGameInternal");
+        watch.ObserveLine("2024-01-02T03:04:06Z,1,1,6 [FLog::Network] Time to disconnect replication data: 1");
+        Assert.False(watch.Ended);
+        watch.ObserveLine(prefix + $"[FLog::Output] ! Joining game '{job:D}' place 42 at unused");
+        Assert.Null(watch.Instance); // attempted, not yet joined
+        watch.ObserveLine(prefix + "[FLog::Network] Replicator created: unused");
+        Assert.True(watch.Joined);
+        Assert.Equal(job, watch.Instance);
+        watch.ObserveLine(prefix + "[FLog::SingleSurfaceApp] leaveUGCGameInternal");
+        Assert.True(watch.Ended);
+        Assert.Null(watch.Instance); // even if the exact same process is still open on Home
+        watch.ObserveLine(prefix + $"[FLog::Output] ! Joining game '{job:D}' place 100 at unused");
+        watch.ObserveLine(prefix + "[FLog::Network] Replicator created: unused");
+        Assert.False(watch.Joined);
+    }
+
+    [Fact]
+    public void ExactPublicListingLookupDoesNotRequireAVerboseProfileOrAnAccount()
+    {
+        var game = Guid.NewGuid();
+        Assert.True(DiscordPresence.CanVerifyObservedJob(game, game, browser:false, allowBrowserJoin:false));
+        Assert.True(DiscordPresence.CanVerifyObservedJob(game, game, browser:true, allowBrowserJoin:true));
+        Assert.False(DiscordPresence.CanVerifyObservedJob(game, game, browser:true, allowBrowserJoin:false));
+        Assert.False(DiscordPresence.CanVerifyObservedJob(null, game, browser:false, allowBrowserJoin:false));
+        Assert.False(DiscordPresence.CanVerifyObservedJob(game, Guid.NewGuid(), browser:false, allowBrowserJoin:false));
+    }
+
+    [Fact]
+    public void FreshPidOrDestinationWithoutConfirmationIsNotAGame()
+    {
+        var start = DateTimeOffset.Parse("2025-01-02T03:04:05Z");
+        var unknown = new PlayerGameWatch(new(1, start.ToFileTime()), start, null);
+        var job = Guid.NewGuid();
+        const string prefix = "2025-01-02T03:04:06Z,1,1,6 ";
+        Assert.False(unknown.Joined);
+        unknown.ObserveLine(prefix + "[FLog::Network] Replicator created: orphan");
+        Assert.False(unknown.Joined);
+        unknown.ObserveLine(prefix + $"[FLog::Output] ! Joining game '{job:D}' place 42 at unused");
+        Assert.False(unknown.Joined);
+        unknown.ObserveLine(prefix + "[FLog::Network] Replicator created: active");
+        Assert.True(unknown.Joined);
+        Assert.Equal(42, unknown.ObservedPlace);
+        unknown.ObserveLine(prefix + "[FLog::Network] Time to disconnect replication data: 1");
+        Assert.True(unknown.Ended);
+        Assert.False(unknown.Joined);
+    }
+
+    [Theory]
+    [InlineData(0)] // unresponsive Discord
+    [InlineData(1)] // official omitted-activity clear accepted
+    [InlineData(2)] // alternate client rejects omission, then accepts explicit null
+    public async Task GameExitClearsEvenBeforeSetAckAndDoesNotWaitForever(int reply)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var stop = new CancellationTokenSource();
+        var ct = limit.Token;
+        var name = $"mblox-clear-{Guid.NewGuid():N}";
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        var accept = server.WaitForConnectionAsync(ct);
+        await client.ConnectAsync(ct);
+        await accept;
+        var rpc = DiscordPresence.CommunicateAsync(client, DiscordPresence.DefaultId, new { details = "Game" }, stop.Token);
+        Assert.Equal(0, (await ReadPacket(server, ct)).Op);
+        await SendPacket(server, 1, new { evt = "READY" }, ct);
+        var set = (await ReadPacket(server, ct)).Body;
+        stop.Cancel();
+        var (op, clear) = await ReadPacket(server, ct);
+        Assert.Equal(1, op);
+        Assert.Equal("SET_ACTIVITY", clear.GetProperty("cmd").GetString());
+        Assert.False(clear.GetProperty("args").TryGetProperty("activity", out _));
+        Assert.Equal(Environment.ProcessId, clear.GetProperty("args").GetProperty("pid").GetInt32());
+        string nonce = clear.GetProperty("nonce").GetString()!;
+        Assert.NotEqual(nonce, set.GetProperty("nonce").GetString());
+        await SendPacket(server, 1, new { cmd = "SET_ACTIVITY", nonce = set.GetProperty("nonce").GetString() }, ct);
+        await SendPacket(server, 3, new { ping = 33 }, ct);
+        Assert.Equal(4, (await ReadPacket(server, ct)).Op); // stale SET ack was not mistaken for clear
+        if (reply == 2)
+        {
+            await SendPacket(server, 1, new { cmd = "SET_ACTIVITY", evt = "ERROR", nonce }, ct);
+            var fallback = (await ReadPacket(server, ct)).Body;
+            Assert.Equal(JsonValueKind.Null, fallback.GetProperty("args").GetProperty("activity").ValueKind);
+            nonce = fallback.GetProperty("nonce").GetString()!;
+        }
+        if (reply != 0) await SendPacket(server, 1, new { cmd = "SET_ACTIVITY", nonce }, ct);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rpc.WaitAsync(TimeSpan.FromSeconds(3), ct));
+    }
+
+    private static async Task<(int Op, JsonElement Body)> ReadPacket(Stream stream, CancellationToken ct)
+    {
+        byte[] header = new byte[8];
+        await stream.ReadExactlyAsync(header, ct);
+        int size = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4));
+        Assert.InRange(size, 1, 16384);
+        var body = new byte[size];
+        await stream.ReadExactlyAsync(body, ct);
+        return (BinaryPrimitives.ReadInt32LittleEndian(header), JsonSerializer.Deserialize<JsonElement>(body));
+    }
+
+    private static async Task SendPacket(Stream stream, int op, object value, CancellationToken ct)
+    {
+        var body = JsonSerializer.SerializeToUtf8Bytes(value);
+        var packet = new byte[8 + body.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(packet, op);
+        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(4), body.Length);
+        body.CopyTo(packet, 8);
+        await stream.WriteAsync(packet, ct);
+    }
+
+    [Fact]
+    public async Task CardEditsReusePipeAndNewGameWaitsForPriorClear()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var ct = limit.Token;
+        var prefix = $"mblox-lifecycle-{Guid.NewGuid():N}-";
+        using var first = new NamedPipeServerStream(prefix + "0", PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var second = new NamedPipeServerStream(prefix + "0", PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var presence = new DiscordPresence(prefix);
+        var one = first.WaitForConnectionAsync(ct);
+        presence.Clear(); // idle must not connect
+        Assert.False(one.IsCompleted);
+        presence.Set(DiscordPresence.DefaultId, new { details = "A" });
+        await one;
+        Assert.Equal(0, (await ReadPacket(first, ct)).Op);
+        await SendPacket(first, 1, new { evt = "READY" }, ct);
+        var initial = (await ReadPacket(first, ct)).Body;
+        presence.Set(DiscordPresence.DefaultId, new { details = "obsolete" });
+        presence.Set(DiscordPresence.DefaultId, new { details = "B" });
+        await SendPacket(first, 1, new { cmd = "SET_ACTIVITY", nonce = initial.GetProperty("nonce").GetString() }, ct);
+        var edit = (await ReadPacket(first, ct)).Body;
+        Assert.Equal("B", edit.GetProperty("args").GetProperty("activity").GetProperty("details").GetString());
+        presence.Clear(); // exit, even with an edit still in flight
+        var clear = (await ReadPacket(first, ct)).Body;
+        Assert.False(clear.GetProperty("args").TryGetProperty("activity", out _));
+        var two = second.WaitForConnectionAsync(ct);
+        presence.Set(DiscordPresence.DefaultId, new { details = "C" });
+        await SendPacket(first, 3, new { ping = 1 }, ct);
+        Assert.Equal(4, (await ReadPacket(first, ct)).Op);
+        Assert.False(two.IsCompleted);
+        await SendPacket(first, 1, new { cmd = "SET_ACTIVITY", nonce = clear.GetProperty("nonce").GetString() }, ct);
+        await two;
+        Assert.Equal(0, (await ReadPacket(second, ct)).Op);
+        await SendPacket(second, 1, new { evt = "READY" }, ct);
+        var latest = (await ReadPacket(second, ct)).Body;
+        Assert.Equal("C", latest.GetProperty("args").GetProperty("activity").GetProperty("details").GetString());
+        presence.Clear();
+        var last = (await ReadPacket(second, ct)).Body;
+        await SendPacket(second, 1, new { cmd = "SET_ACTIVITY", nonce = last.GetProperty("nonce").GetString() }, ct);
     }
 
     [Fact]

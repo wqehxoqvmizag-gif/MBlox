@@ -37,7 +37,6 @@ public partial class LaunchWindow
 {
     private Options _options = Options.Load();
     private sealed record Hit(Place Game, string? Image);
-    private bool _observed;
 
     private void SetupHub()
     {
@@ -90,6 +89,7 @@ public partial class LaunchWindow
             // The final checkpoint ends at the last confirmed poll, not app close time.
             _gameHistory.Finish();
             _watch?.Close();
+            _launchProbe?.Dispose();
             _playerTimer.Stop();
             _discord.Dispose();
             tray.Dispose();
@@ -179,13 +179,11 @@ public partial class LaunchWindow
         return Start(hit.Game);
     }
 
-    private async Task TrackLaunch()
+    private async Task<PlayerLaunchProbe?> TrackLaunch()
     {
-        _observed = false;
-        _observedPlayer = null;
         var since = DateTimeOffset.UtcNow;
         long? expected = Core.Launch.LaunchTarget.TryParse(_model.TargetText, out var launch, out _) ? launch.PlaceId : null;
-        var prior = PlayerIdentity.Running().ToDictionary(p => p, p => new PlayerGameWatch(p, since, expected));
+        var probe = new PlayerLaunchProbe(since, expected, PlayerIdentity.Running());
         Stage.Text = Words.T("Подготовка FastFlags…");
 
         void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -193,49 +191,29 @@ public partial class LaunchWindow
             if (args.PropertyName == nameof(LaunchViewModel.Panel)) Stage.Text = Words.T(_model.Panel.Heading == "Открываем Roblox Player…" ? "Передача ссылки roblox://…" : _model.Panel.Heading);
         }
         _model.PropertyChanged += Changed;
+        bool transferred = false;
         try
         {
-            // Dispatch first. Popup creation and rendering must not delay the protocol handler.
+            // The OS dispatch is not confirmation of a running game. Release
+            // the UI immediately after dispatch; the observer handles slow
+            // bootstraps and same-process rejoins in the background.
             var dispatch = _model.LaunchCommand.ExecuteAsync(null);
             if (!dispatch.IsCompleted && await Task.WhenAny(dispatch, Task.Delay(120)) != dispatch)
                 Progress.IsOpen = true;
             await dispatch;
-            if (!_model.Sent) return;
-            Stage.Text = Words.T("Ожидание процесса Roblox…");
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            while (true)
-            {
-                var player = await Task.Run(() =>
-                {
-                    var all = PlayerIdentity.Running();
-                    var fresh = all.Where(p => !prior.ContainsKey(p)).Take(2).ToArray();
-                    if (fresh.Length == 1) return new PlayerGameWatch(fresh[0], since, expected);
-                    if (fresh.Length == 0 && all.Length == 1 && prior.TryGetValue(all[0], out var reused))
-                    {
-                        reused.Poll(); // only a new matching join proves an already-running client changed game
-                        if (reused.Joined && !reused.Ended) return reused;
-                    }
-                    return null;
-                });
-                if (player != null) { _observedPlayer = player; _observed = true; break; }
-                if (watch.ElapsedMilliseconds >= 5000) break;
-                if (!Progress.IsOpen && watch.ElapsedMilliseconds >= 120) Progress.IsOpen = true;
-                await Task.Delay(watch.ElapsedMilliseconds < 800 ? 80 : 250);
-            }
-            if (!_observed)
-            {
-                Stage.Text = Words.T("Процесс пока не обнаружен");
-                await Task.Delay(550);
-            }
+            if (!_model.Sent) return null;
+            transferred = true;
+            return probe;
         }
-        catch (Core.FastFlags.FlagException ex) { Report(ex.Message); }
+        catch (Core.FastFlags.FlagException ex) { Report(ex.Message); return null; }
         finally
         {
-            foreach (var old in prior.Values) if (old != _observedPlayer) old.Close();
+            if (!transferred) probe.Dispose();
             Progress.IsOpen = false;
             _model.PropertyChanged -= Changed;
         }
     }
+
     private readonly GameSessionTracker _gameHistory = new(new GameSessionStore(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MBlox", "sessions.json")));
 
@@ -252,7 +230,9 @@ public partial class LaunchWindow
 
     private readonly DiscordPresence _discord = new();
     private readonly System.Windows.Threading.DispatcherTimer _playerTimer = new() { Interval = TimeSpan.FromSeconds(1) };
-    private PlayerGameWatch? _watch, _observedPlayer, _polling;
+    private PlayerGameWatch? _watch, _polling;
+    private PlayerLaunchProbe? _launchProbe, _probing;
+    private PlayerLaunchFlow? _launchFlow;
     private bool _browserGame, _accountChanged;
     private long _launchAccount;
     private Place? _playing;
@@ -273,7 +253,7 @@ public partial class LaunchWindow
         if (_options.DiscordId == id && _options.Rpc == rpc)
         {
             DiscordHint.Text = Words.T(!rpc.Enabled ? "Discord отключён" : "ID сохранён. Ожидание Discord, если клиент закрыт.");
-            if (_watch != null && !_watch.Process.Alive()) { EndPlaying(); return; }
+            if (_watch != null && !_watch.Process.Alive() && _launchFlow?.EverConfirmed == true) { EndPlaying(); return; }
             if (!rpc.Enabled || !rpc.Join)
             {
                 _joinCheck?.Cancel();
@@ -287,32 +267,96 @@ public partial class LaunchWindow
 
     private async void CheckPlayer(object? sender, EventArgs e)
     {
-        if (_watch is not { } watch) { _playerTimer.Stop(); return; }
-        if (!watch.Process.Alive()) { EndPlaying(); return; }
-        if (_polling == watch) return;
+        if (_closed || _launchFlow is not { } flow) { _playerTimer.Stop(); return; }
+        if (_watch == null)
+        {
+            if (flow.Observe(false, false, false, 0, DateTimeOffset.UtcNow) == PlayerLaunchFlow.Decision.End)
+            { EndPlaying(); return; }
+            if (_launchProbe is not { } probe || _probing == probe) return;
+            _probing = probe;
+            try
+            {
+                var candidate = await Task.Run(probe.Find);
+                if (_closed || _launchFlow != flow || _launchProbe != probe)
+                { candidate?.Close(); return; }
+                _watch = candidate;
+                UpdateRpcDiagnostics();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                InvalidOperationException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
+            { /* a transient process query is not a game exit */ }
+            finally { if (_probing == probe) _probing = null; }
+        }
+        if (_watch is not { } watch || _polling == watch) return;
         _polling = watch;
         try
         {
-            bool available = await Task.Run(watch.Poll);
-            if (_closed || _watch != watch) return;
-            if (watch.Ended || !watch.Process.Alive() || !_seenJoined && !watch.Joined && DateTimeOffset.UtcNow - _waitingSince > TimeSpan.FromSeconds(60))
-            { EndPlaying(); return; }
-            if (!watch.Joined)
+            bool alive = watch.Process.Alive();
+            bool available = alive && await Task.Run(watch.Poll);
+            if (_closed || _watch != watch || _launchFlow != flow) return;
+            alive = alive && watch.Process.Alive();
+            var observed = DateTimeOffset.UtcNow;
+            // Some startup hosts remain alive even after the actual game
+            // moves to a different fresh Player. Never switch merely by PID:
+            // a unique other post-dispatch join must prove the requested place.
+            if (_launchProbe is { } expired && observed - expired.Since >= PlayerLaunchFlow.StartupWindow)
+            {
+                // Keep following the exact live Player, but don't attribute a
+                // completely unrelated game opened minutes later to this Play.
+                expired.Dispose(); _launchProbe = null;
+            }
+            if (alive && !flow.EverConfirmed && !(available && watch.Joined) &&
+                _launchProbe is { } pending && observed - pending.Since >= TimeSpan.FromSeconds(3))
+            {
+                var replacement = await Task.Run(() => pending.FindConfirmedAlternative(watch.Process));
+                if (_closed || _watch != watch || _launchFlow != flow)
+                { replacement?.Close(); return; }
+                if (replacement != null)
+                {
+                    watch.Close();
+                    _watch = replacement;
+                    return;
+                }
+            }
+            // A partial log backlog or temporarily inaccessible file is not
+            // an authoritative lifecycle transition. Never publish/restore
+            // based on an intermediate marker.
+            if (alive && !available)
+            {
+                _gameHistory.Observe(watch, ObservedGameName(watch), observed, available: false);
+                return;
+            }
+            var decision = flow.Observe(alive, watch.Joined, watch.Ended, watch.Confirmation, observed);
+            if (decision == PlayerLaunchFlow.Decision.End) { EndPlaying(); return; }
+            if (!alive)
+            {
+                // A just-started bootstrap died: look for the actual new
+                // Player until the startup deadline, without showing/hiding.
+                watch.Close(); _watch = null;
+                UpdateRpcDiagnostics();
+                return;
+            }
+            if (!flow.Joined)
             {
                 _gameHistory.Finish();
-                if (_seenJoined) // same process may be reconnecting; never show the old server
+                if (_seenJoined)
                 {
                     _seenJoined = false; _publicServer = false; _observedJob = null;
-                    _waitingSince = DateTimeOffset.UtcNow;
                     _joinCheck?.Cancel();
-                    PublishPresence();
+                    PublishPresence(); // clear old game immediately, but allow reconnect
                 }
                 return;
             }
-            var observed = DateTimeOffset.UtcNow;
+
             _gameHistory.Observe(watch, ObservedGameName(watch), observed, available);
-            bool first = !_seenJoined;
-            if (first) { _seenJoined = true; _started = observed; }
+            bool newJoin = decision == PlayerLaunchFlow.Decision.Confirmed;
+            bool first = !_behaviorApplied;
+            if (newJoin)
+            {
+                _seenJoined = true; _started = watch.ConfirmedSince ?? observed;
+                // Once the exact Player joins, candidate probes are no longer needed.
+                _launchProbe?.Dispose(); _launchProbe = null;
+            }
             bool changedJob = _playing != null && watch.Instance is { } current && _observedJob != current;
             if (changedJob && watch.Instance is { } exact)
             {
@@ -324,21 +368,34 @@ public partial class LaunchWindow
                         _playing = _playing with { Target = $"{target.PlaceId}:{exact:D}" };
                 }
             }
-            if (first || changedJob) { PublishPresence(); if (CanCheckJoin()) BeginJoinCheck(); }
+            if (newJoin || changedJob)
+            {
+                if (newJoin && !first) { _publicServer = false; _joinCheck?.Cancel(); }
+                PublishPresence();
+                if (CanCheckJoin()) BeginJoinCheck();
+            }
+            if (first && !_busy) ApplyConfirmedLaunchBehavior();
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            InvalidOperationException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
+        { /* wait for the next poll; process observation cannot crash the UI */ }
         finally { if (_polling == watch) _polling = null; }
     }
 
     private void EndPlaying()
     {
-        bool restore = _inTray && !_browserGame;
+        bool restore = _inTray && !_browserGame && _launchFlow?.EverConfirmed == true;
         _joinCheck?.Cancel();
         _joinCheck = null;
         _playing = null;
         _publicServer = false;
+        _seenJoined = false;
         _observedJob = null;
         _watch?.Close();
         _watch = null;
+        _launchProbe?.Dispose();
+        _launchProbe = null;
+        _launchFlow = null;
         _playerTimer.Stop();
         PublishPresence(); // queue CLEAR before any slow window/WebView restoration
         _gameHistory.Finish();
@@ -346,32 +403,33 @@ public partial class LaunchWindow
         if (restore) RestoreWindow();
     }
 
-    private bool _allowBrowserJoin, _seenJoined;
-    private DateTimeOffset _waitingSince;
+    private bool _allowBrowserJoin, _seenJoined, _behaviorApplied;
     private Guid? _observedJob;
 
-    private void AfterLaunch(Place visit, bool publicServer, bool browser = false, int? browserPid = null, bool allowBrowserJoin = false)
+    private void AfterLaunch(Place visit, bool publicServer, bool browser = false, int? browserPid = null,
+        bool allowBrowserJoin = false, PlayerLaunchProbe? launchProbe = null,
+        PlayerIdentity[]? browserBaseline = null, DateTimeOffset? browserSince = null)
     {
-        if (_closed) return;
-        PlayerGameWatch? watch;
+        if (_closed) { launchProbe?.Dispose(); return; }
         if (browser)
         {
-            var process = PlayerIdentity.Running().FirstOrDefault(p => p.Pid == browserPid);
-            if (process.Pid <= 0) return; // browser dispatch itself is not evidence that a Player launched
             long? expected = Core.Launch.LaunchTarget.TryParse(visit.Target, out var target, out _) ? target.PlaceId : null;
-            watch = new PlayerGameWatch(process, DateTime.FromFileTimeUtc(process.Created), expected);
+            launchProbe = new PlayerLaunchProbe(browserSince ?? DateTimeOffset.UtcNow, expected,
+                browserBaseline ?? PlayerIdentity.Running().Where(p => p.Pid != browserPid).ToArray(), browserPid);
         }
-        else { watch = _observedPlayer; _observedPlayer = null; }
-        if (watch == null || !watch.Process.Alive()) { watch?.Close(); return; }
+        if (launchProbe == null) return;
         _joinCheck?.Cancel();
         _joinCheck = null;
         _gameHistory.Finish();
         _watch?.Close();
-        _watch = watch;
+        _watch = null;
+        _launchProbe?.Dispose();
+        _launchProbe = launchProbe;
+        _launchFlow = new PlayerLaunchFlow(launchProbe.Since);
         _browserGame = browser;
         _allowBrowserJoin = browser && allowBrowserJoin;
         _seenJoined = false;
-        _waitingSince = DateTimeOffset.UtcNow;
+        _behaviorApplied = false;
         _accountChanged = false;
         _launchAccount = browser ? 0 : _rpcUser;
         _observedJob = null;
@@ -380,16 +438,23 @@ public partial class LaunchWindow
         _playing = visit;
         _started = DateTimeOffset.UtcNow;
         _playerTimer.Start();
-        if (!browser && _options.Behavior == 2) { Close(); return; }
         PublishPresence();
+        // A protocol-only cold start remains in the tray, never flashes a
+        // dashboard while the bootstrap transfers its launch.
         if (browser && !IsVisible && !_inTray && _trayAvailable) HideToTray(false);
-        else if (!browser && _options.Behavior == 3 && _trayAvailable) HideToTray(false);
-        else if (!browser)
-        {
-            if (_options.Behavior is 1 or 3) WindowState = WindowState.Minimized;
-            if (_page < 2 && !_games.Games.ContainsKey(visit.Id)) RefreshSession();
-        }
         if (_inTray) ReleaseReader();
+    }
+
+    private void ApplyConfirmedLaunchBehavior()
+    {
+        if (_closed || !_seenJoined || _playing == null || _behaviorApplied) return;
+        _behaviorApplied = true;
+        if (_browserGame) return;
+        // Do not hide, minimize or close on a PID alone. The real game must
+        // join first, avoiding tray flicker during bootstrap/reconnect.
+        if (_options.Behavior == 2) { Close(); return; }
+        if (_options.Behavior == 3 && _trayAvailable) HideToTray(false);
+        else if (_options.Behavior is 1 or 3) WindowState = WindowState.Minimized;
     }
 
     private bool CanCheckJoin() => _seenJoined && _playing != null && !_accountChanged && !_publicServer &&

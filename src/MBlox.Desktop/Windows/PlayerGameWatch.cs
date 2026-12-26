@@ -45,9 +45,9 @@ internal sealed class PlayerGameWatch(PlayerIdentity process, DateTimeOffset sin
     private Guid? _candidate;
     private FileStream? _file;
     private DateTime _nextSearch;
-    private bool _disposed;
+    private bool _disposed, _skipPartial;
     private readonly object _io = new();
-    private const int TailBytes = 64 * 1024;
+    private const int BatchBytes = 64 * 1024;
 
     internal void Close()
     {
@@ -57,6 +57,7 @@ internal sealed class PlayerGameWatch(PlayerIdentity process, DateTimeOffset sin
     // True would mean the *requested* place has loaded. It is not proof of a public server.
     internal void ObserveLine(ReadOnlySpan<char> line)
     {
+        line = line.TrimStart('\uFEFF');
         var separator = line.IndexOf(' ');
         int comma = line.IndexOf(',');
         if (comma is < 1 or > 40 || separator <= comma ||
@@ -66,7 +67,7 @@ internal sealed class PlayerGameWatch(PlayerIdentity process, DateTimeOffset sin
         if (msg.StartsWith("[FLog::SingleSurfaceApp] leaveUGCGameInternal", StringComparison.Ordinal) ||
             msg.StartsWith("[FLog::Network] Time to disconnect replication data:", StringComparison.Ordinal) ||
             msg.StartsWith("[FLog::Network] Client has been disconnected with reason:", StringComparison.Ordinal))
-        { _candidate = Instance = null; ConfirmedSince = null; Joined = false; Ended = true; return; }
+        { _candidate = Instance = null; ConfirmedSince = null; Joined = false; Ended = Confirmation > 0; return; }
         const string join = "[FLog::Output] ! Joining game '";
         if (msg.StartsWith(join, StringComparison.Ordinal))
         {
@@ -79,9 +80,10 @@ internal sealed class PlayerGameWatch(PlayerIdentity process, DateTimeOffset sin
             if (suffix != 36 || !Guid.TryParseExact(rest[..suffix], "D", out var job) || job == Guid.Empty) return;
             rest = rest[(suffix + place.Length)..];
             int space = rest.IndexOf(' ');
-            if (space <= 0 || !long.TryParse(rest[..space], out long id) || id <= 0 ||
+            var placeText = space < 0 ? rest : rest[..space];
+            if (!long.TryParse(placeText, out long id) || id <= 0 ||
                 (expectedPlace ?? ObservedPlace) is { } known && id != known)
-            { Ended = true; Joined = false; return; }
+            { Ended = Confirmation > 0; Joined = false; return; }
             ObservedPlace = id;
             Ended = Joined = false;
             _candidate = job;
@@ -108,47 +110,108 @@ internal sealed class PlayerGameWatch(PlayerIdentity process, DateTimeOffset sin
             {
                 _nextSearch = DateTime.UtcNow.AddSeconds(5);
                 var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "logs");
-                var started = DateTime.FromFileTimeUtc(Process.Created);
                 if (Directory.Exists(folder) && !File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint) &&
                     !File.GetAttributes(Path.GetDirectoryName(folder)!).HasFlag(FileAttributes.ReparsePoint))
                 {
-                    var recent = new DirectoryInfo(folder).EnumerateFiles("*Player*.log")
-                        .Where(x => !x.Attributes.HasFlag(FileAttributes.ReparsePoint) && Math.Abs((x.CreationTimeUtc - started).TotalSeconds) <= 15).Take(2).ToArray();
-                    if (recent.Length == 1)
-                    {
-                        var opened = new FileStream(recent[0].FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                        try { if (PlayerLogOwner.Matches(recent[0].FullName, Process)) candidate = opened; }
-                        finally { if (candidate == null) opened.Dispose(); }
-                    }
+                    candidate = FindOwnedLog(new DirectoryInfo(folder).EnumerateFiles("*Player*.log"),
+                        Process, PlayerLogOwner.Matches);
                 }
             }
             lock (_io)
             {
                 if (_disposed) { candidate?.Dispose(); return false; }
-                _file ??= candidate;
-                var file = _file;
-                if (file == null) return false;
-                long end = file.Length;
-                if (file.Position > end) file.Position = 0;
-                long start = Math.Max(file.Position, end - TailBytes);
-                int count = (int)(end - start);
-                if (count == 0) return true;
-                bool skipped = start != file.Position;
-                file.Position = start;
-                var bytes = new byte[count];
-                int read = file.Read(bytes);
-                if (read == 0) { file.Position = start; return false; }
-                int lastBreak = Array.LastIndexOf(bytes, (byte)'\n', read - 1, read);
-                if (lastBreak < 0) { file.Position = start; return true; }
-                int first = skipped ? Array.IndexOf(bytes, (byte)'\n', 0, lastBreak + 1) + 1 : 0;
-                var tail = System.Text.Encoding.UTF8.GetString(bytes, first, lastBreak + 1 - first);
-                foreach (var line in tail.AsSpan().EnumerateLines()) ObserveLine(line);
-                file.Position = start + lastBreak + 1;
-                return true;
+                if (_file == null && candidate != null)
+                {
+                    _file = candidate;
+                    // A fresh launch owns a new log: keep its early join markers.
+                    // A reused, long-running Player needs only post-request events,
+                    // not an unbounded scan of its earlier activity.
+                    if (since > DateTime.FromFileTimeUtc(Process.Created).AddSeconds(3))
+                    {
+                        _file.Position = Math.Max(0, _file.Length - BatchBytes);
+                        _skipPartial = _file.Position != 0;
+                    }
+                }
+                else candidate?.Dispose();
+                return _file != null && ReadAvailable(_file);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
         { return false; }
+    }
+
+    // Recent unowned logs must not cause a false ambiguity. Keep the candidate
+    // search bounded and require exact process ownership even when several
+    // previous Player logs were created around the same time.
+    internal static FileStream? FindOwnedLog(IEnumerable<FileInfo> files, PlayerIdentity process,
+        Func<string, PlayerIdentity, bool> matches)
+    {
+        var started = DateTime.FromFileTimeUtc(process.Created);
+        FileStream? selected = null;
+        try
+        {
+            foreach (var file in files.Where(x => !x.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+                         Math.Abs((x.CreationTimeUtc - started).TotalSeconds) <= 120)
+                     .OrderBy(x => Math.Abs((x.CreationTimeUtc - started).TotalSeconds)).Take(12))
+            {
+                FileStream? opened = null;
+                try
+                {
+                    opened = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    if (!matches(file.FullName, process)) continue;
+                    if (selected != null) return null; // still fail closed if ownership itself is ambiguous
+                    selected = opened;
+                    opened = null;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
+                { /* a concurrently deleted/rotated log is not the selected one */ }
+                finally { opened?.Dispose(); }
+            }
+            var result = selected;
+            selected = null;
+            return result;
+        }
+        finally { selected?.Dispose(); }
+    }
+
+    // Read one bounded batch per poll, rather than silently jumping over a join
+    // when several tens of KB are appended between polls. False means backlog,
+    // a partial read or failure; do not treat intermediate lifecycle events as final.
+    internal bool ReadAvailable(Stream file)
+    {
+        long end = file.Length;
+        if (file.Position > end) { file.Position = 0; _skipPartial = false; }
+        long start = file.Position;
+        int count = (int)Math.Min(end - start, BatchBytes);
+        if (count == 0) return true;
+        var bytes = new byte[count];
+        int read = file.Read(bytes);
+        if (read == 0) { file.Position = start; return false; }
+        int first = 0;
+        if (_skipPartial)
+        {
+            int boundary = Array.IndexOf(bytes, (byte)'\n', 0, read);
+            if (boundary < 0) { file.Position = start + read; return false; }
+            first = boundary + 1;
+            _skipPartial = false;
+        }
+        int lastBreak = Array.LastIndexOf(bytes, (byte)'\n', read - 1, read);
+        if (lastBreak >= first)
+        {
+            var tail = System.Text.Encoding.UTF8.GetString(bytes, first, lastBreak + 1 - first);
+            foreach (var line in tail.AsSpan().EnumerateLines()) ObserveLine(line);
+            file.Position = start + lastBreak + 1;
+        }
+        else if (read == BatchBytes && first == 0)
+        {
+            // An overlong non-marker line cannot become a trusted event just
+            // because the next batch contains text resembling a new marker.
+            _skipPartial = true;
+            file.Position = start + read;
+            return false;
+        }
+        else file.Position = start + first;
+        return read == count && start + read >= end;
     }
 }
 

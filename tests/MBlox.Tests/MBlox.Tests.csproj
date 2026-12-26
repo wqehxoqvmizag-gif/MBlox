@@ -24,6 +24,7 @@
     <Compile Include="..\..\src\MBlox.Desktop\Windows\WindowsPlayerLocator.cs" Link="Windows\WindowsPlayerLocator.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\Windows\SingleInstance.cs" Link="Windows\SingleInstance.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\Windows\PlayerGameWatch.cs" Link="Windows\PlayerGameWatch.cs" />
+    <Compile Include="..\..\src\MBlox.Desktop\Windows\PlayerLaunchProbe.cs" Link="Windows\PlayerLaunchProbe.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\Windows\GameSessionTracker.cs" Link="Windows\GameSessionTracker.cs" />
     <Compile Include="..\..\src\MBlox.Desktop\Windows\BrowserProtocol*.cs" Link="Windows\%(Filename)%(Extension)" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />

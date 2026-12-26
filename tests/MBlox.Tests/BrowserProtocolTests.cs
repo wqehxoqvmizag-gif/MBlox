@@ -163,6 +163,67 @@ public sealed class BrowserProtocolTests
         Assert.Null(BrowserProtocol.RegistrationCommand(exe.Replace("spaces", "%1")));
     }
 
+    private const string CandidateProgId = "MBlox.RobloxPlayer";
+    private const string CandidateCapabilities = @"Software\MBlox\BrowserCapabilities";
+    private static string CandidateCommand(string folder = "fixture") =>
+        BrowserProtocol.RegistrationCommand(Path.Combine(Path.GetTempPath(), folder, "MBlox.exe"))!;
+    private static BrowserProtocol.Candidate RegisteredCandidate(string command) =>
+        new(true, command, true, command, CandidateProgId, CandidateCapabilities);
+
+    [Fact]
+    public void RegisteredCandidateDoesNotMeanWindowsUsesMblox()
+    {
+        var command = CandidateCommand();
+        var candidate = RegisteredCandidate(command);
+        Assert.Equal(BrowserProtocol.IntegrationStatus.NotRegistered,
+            BrowserProtocol.ClassifyIntegration(default, command, "Roblox.Protocol", null, true));
+        Assert.Equal(BrowserProtocol.IntegrationStatus.ChooseInWindows,
+            BrowserProtocol.ClassifyIntegration(candidate, command, "Roblox.Protocol", null, true));
+        Assert.Equal(BrowserProtocol.IntegrationStatus.ChooseInWindows,
+            BrowserProtocol.ClassifyIntegration(candidate, command, null, null, true));
+        Assert.Equal(BrowserProtocol.IntegrationStatus.Active,
+            BrowserProtocol.ClassifyIntegration(candidate, command, CandidateProgId, command, true));
+        Assert.Equal(BrowserProtocol.IntegrationStatus.CheckFailed,
+            BrowserProtocol.ClassifyIntegration(candidate, command, null, null, false));
+        Assert.Equal(BrowserProtocol.IntegrationStatus.CheckFailed,
+            BrowserProtocol.ClassifyIntegration(candidate, command, CandidateProgId, command, false));
+    }
+
+    [Fact]
+    public void StaleOrIncompleteRegistrationNeverShowsConnected()
+    {
+        var command = CandidateCommand();
+        var candidate = RegisteredCandidate(command);
+        Assert.Equal(BrowserProtocol.IntegrationStatus.NeedsRepair,
+            BrowserProtocol.ClassifyIntegration(candidate, command, CandidateProgId, CandidateCommand("old"), true));
+        Assert.Equal(BrowserProtocol.IntegrationStatus.NeedsRepair,
+            BrowserProtocol.ClassifyIntegration(candidate with { Association = null }, command, CandidateProgId, command, true));
+        Assert.Equal(BrowserProtocol.IntegrationStatus.NeedsRepair,
+            BrowserProtocol.ClassifyIntegration(candidate with { RegisteredPath = null }, command, "Roblox.Protocol", null, true));
+        Assert.Equal(BrowserProtocol.IntegrationStatus.NeedsRepair,
+            BrowserProtocol.ClassifyIntegration(default, command, CandidateProgId, null, true));
+    }
+
+    [Fact]
+    public void ExplicitSetupMayRepairOnlyOurOwnMissingOrIncompleteRegistration()
+    {
+        var command = CandidateCommand();
+        var candidate = RegisteredCandidate(command);
+        Assert.True(BrowserProtocol.MayRegisterCandidate(default, command, _ => false));
+        Assert.True(BrowserProtocol.MayRegisterCandidate(candidate, command, _ => true));
+        Assert.True(BrowserProtocol.MayRegisterCandidate(candidate with { OwnerCommand = null }, command, _ => true));
+        Assert.True(BrowserProtocol.MayRegisterCandidate(candidate with { Command = null }, command, _ => true));
+        var stale = RegisteredCandidate(CandidateCommand("removed installation"));
+        string? testedPath = null;
+        Assert.True(BrowserProtocol.MayRegisterCandidate(stale, command, path => { testedPath = path; return false; }));
+        Assert.Equal(Path.Combine(Path.GetTempPath(), "removed installation", "MBlox.exe"), testedPath);
+        Assert.False(BrowserProtocol.MayRegisterCandidate(stale, command, _ => true));
+        Assert.False(BrowserProtocol.MayRegisterCandidate(stale with { OwnerCommand = command }, command, _ => false));
+        Assert.False(BrowserProtocol.MayRegisterCandidate(stale with { RegisteredPath = @"Software\Other" }, command, _ => false));
+        Assert.False(BrowserProtocol.MayRegisterCandidate(stale with { Association = "Other.Program" }, command, _ => false));
+        Assert.False(BrowserProtocol.MayRegisterCandidate(RegisteredCandidate(stale.Command + " --other"), command, _ => false));
+    }
+
     [Fact]
     public void AFileWithTheRightNameIsNotNecessarilyTheRobloxPlayer()
     {

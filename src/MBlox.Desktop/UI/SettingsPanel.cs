@@ -145,7 +145,7 @@ public partial class LaunchWindow
     private void ReconnectDiscord(object sender, RoutedEventArgs e)
     {
         if (_closed || !DiscordPresence.CanPublish(true, _options.Rpc, _options.DiscordId)) return;
-        if (_watch != null && !_watch.Process.Alive()) EndPlaying();
+        if (_watch != null && !_watch.Process.Alive() && _launchFlow?.EverConfirmed == true) EndPlaying();
         var card = CurrentCard(_options.Rpc!);
         _lastRpc = card == null ? null : (_options.DiscordId, card);
         _discord.Reconnect(_options.DiscordId, card?.Payload());
@@ -154,7 +154,7 @@ public partial class LaunchWindow
 
     private void UpdateRpcDiagnostics()
     {
-        bool pending = _watch != null && _playing != null;
+        bool pending = (_watch != null || _launchProbe != null) && _playing != null;
         bool joined = pending && _seenJoined;
         bool publicJoin = joined && _publicServer && _playing != null &&
             Core.Launch.LaunchTarget.TryParse(_playing.Target, out var target, out _) && target.JobId is { } job && job != Guid.Empty;

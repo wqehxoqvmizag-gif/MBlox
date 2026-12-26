@@ -251,7 +251,7 @@ public partial class LaunchWindow : Window
         _busy = true;
         Shell.IsEnabled = false;
         try { await action(); }
-        finally { _busy = false; Shell.IsEnabled = true; Search.Focus(); }
+        finally { _busy = false; Shell.IsEnabled = true; if (!_closed && IsVisible) Search.Focus(); }
     }
 
     private Task Start(Place visit, bool publicServer = false) => RunBusy(async () =>
@@ -276,7 +276,8 @@ public partial class LaunchWindow : Window
         }
         _model.TargetText = visit.Target;
         if (visit.Name.Length > 80) visit = visit with { Name = visit.Name[..80] };
-        try { await TrackLaunch(); }
+        PlayerLaunchProbe? launchProbe = null;
+        try { launchProbe = await TrackLaunch(); }
         finally
         {
             if (!_model.Sent && _model.SelectedPlan != pending) _model.SelectProfile(pending);
@@ -284,9 +285,10 @@ public partial class LaunchWindow : Window
         if (_model.Sent) TryFile(() =>
         {
             _portal.Record(visit);
-            if (_page < 2 && !_games.Games.ContainsKey(visit.Id) && !_observed) RefreshSession();
+            if (_page < 2 && !_games.Games.ContainsKey(visit.Id)) RefreshSession();
         });
-        if (_model.Sent && _observed) _ = Dispatcher.InvokeAsync(() => AfterLaunch(visit, publicServer));
+        if (_model.Sent && launchProbe != null) AfterLaunch(visit, publicServer, launchProbe: launchProbe);
+        else launchProbe?.Dispose();
     });
 
     private async void OnLoaded(object sender, RoutedEventArgs e)

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using MBlox.Desktop.Windows;
 
 namespace MBlox.Desktop.UI;
@@ -26,12 +27,48 @@ public partial class LaunchWindow
         {
             Report("Не удалось зарегистрировать M|B для запуска из браузера.");
         }
+        finally { RefreshBrowserIntegrationStatus(); }
     }
 
     private void BrowserDefaults(object sender, RoutedEventArgs e)
     {
-        if (!BrowserProtocol.OpenDefaultApps())
+        var status = BrowserProtocol.GetIntegrationStatus();
+        if (!BrowserProtocol.OpenDefaultApps(status is BrowserProtocol.IntegrationStatus.Active or BrowserProtocol.IntegrationStatus.ChooseInWindows))
             Report("Откройте приложения по умолчанию в параметрах Windows.");
+    }
+
+    private void BrowserStatusLoaded(object sender, RoutedEventArgs e)
+    {
+        Activated -= BrowserWindowActivated;
+        Activated += BrowserWindowActivated;
+        RefreshBrowserIntegrationStatus();
+    }
+
+    private void BrowserWindowActivated(object? sender, EventArgs e) => RefreshBrowserIntegrationStatus();
+    private void BrowserStatusVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true) RefreshBrowserIntegrationStatus();
+    }
+
+    private void RefreshBrowserIntegrationStatus()
+    {
+        if (_closed || BrowserStatusText is not { IsVisible: true }) return;
+        string key;
+        try
+        {
+            key = !IsInstalledCopy() ? "BrowserStatusInstall" : BrowserProtocol.GetIntegrationStatus() switch
+            {
+                BrowserProtocol.IntegrationStatus.Active => "BrowserStatusActive",
+                BrowserProtocol.IntegrationStatus.ChooseInWindows => "BrowserStatusChoose",
+                BrowserProtocol.IntegrationStatus.NotRegistered => "BrowserStatusNotRegistered",
+                BrowserProtocol.IntegrationStatus.NeedsRepair => "BrowserStatusRepair",
+                _ => "BrowserStatusUnknown"
+            };
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.IO.IOException
+            or System.Security.SecurityException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        { key = "BrowserStatusUnknown"; }
+        BrowserStatusText.SetResourceReference(TextBlock.TextProperty, key);
     }
 
     private void BrowserNotice(string text)
@@ -40,18 +77,6 @@ public partial class LaunchWindow
         if (_trayAvailable && _tray != null)
             _tray.ShowBalloonTip(5000, "M|B", Words.T(text), System.Windows.Forms.ToolTipIcon.Info);
         else Report(text);
-    }
-
-    private static bool IsPlayerAlive(int pid)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(pid);
-            return !process.HasExited && process.ProcessName.Equals("RobloxPlayerBeta", StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
-            or System.ComponentModel.Win32Exception or NotSupportedException)
-        { return false; }
     }
 
     internal async Task HandleBrowserLaunchAsync(string uri)
@@ -81,8 +106,10 @@ public partial class LaunchWindow
             var openHome = BrowserProtocol.IsAppLaunch(uri);
             var dispatch = await Task.Run(() =>
             {
+                var baseline = PlayerIdentity.Running();
+                var since = DateTimeOffset.UtcNow;
                 bool sent = BrowserProtocol.TryForward(uri, out var place, out var pid);
-                return (sent, place, pid);
+                return (sent, place, pid, baseline, since);
             });
             if (_closed) return;
             if (!dispatch.sent)
@@ -98,9 +125,10 @@ public partial class LaunchWindow
                 if (!IsVisible && !_inTray && _trayAvailable) HideToTray(false);
                 return;
             }
-            // Only the exact process returned by CreateProcess counts, never
-            // another Roblox window (including a pre-existing game or Home).
-            if (dispatch.pid is not int playerPid || !IsPlayerAlive(playerPid))
+            // CreateProcess is only a dispatch, not evidence that the game joined.
+            // Its first PID can exit during Roblox startup; hand off the baseline
+            // to the common observer instead of rejecting an early replacement.
+            if (dispatch.pid is not int playerPid)
             {
                 BrowserNotice("Roblox получил ссылку, но новую игровую сессию подтвердить не удалось.");
                 return;
@@ -111,7 +139,7 @@ public partial class LaunchWindow
             var name = _games.Games.GetValueOrDefault(id)?.Name ?? "Roblox";
             var visit = new Place(name, id);
             AfterLaunch(visit, publicServer: false, browser: true, browserPid: playerPid,
-                allowBrowserJoin: allowLookup);
+                allowBrowserJoin: allowLookup, browserBaseline: dispatch.baseline, browserSince: dispatch.since);
         });
     }
 }

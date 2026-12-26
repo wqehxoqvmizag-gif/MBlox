@@ -24,7 +24,8 @@ internal sealed record RpcCard(string Details, string State, string? Cover, stri
     }
 }
 
-internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDisposable
+internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-",
+    Func<int, CancellationToken, Task<Stream>>? connectPipe = null) : IDisposable
 {
     internal enum Connection { Disabled, Connecting, Connected, Offline }
     internal enum Health { NotChecked, Checking, Ready, Unavailable }
@@ -189,17 +190,27 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
                     for (int i = 0; i < 10; i++)
                     {
                         token.ThrowIfCancellationRequested();
-                        using var pipe = new NamedPipeClientStream(".", pipePrefix + i, PipeDirection.InOut,
-                            PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
-                        try { await pipe.ConnectAsync(100, token); }
-                        catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException) { continue; }
-                        if (source.ProbeOnly) ready = await ProbeAsync(pipe, source.Id, token);
-                        else await SessionAsync(pipe, source.Id, () => source.Latest, source.Changes.Reader, token, activity =>
+                        // A pipe accepting a connection is not proof of READY or activity
+                        // acceptance. Discord Stable/Canary/PTB (or a stale endpoint)
+                        // can occupy different indices. Try the remaining pipes if this
+                        // one never accepted the requested activity.
+                        bool accepted = false;
+                        try
                         {
-                            source.Acknowledged = activity;
-                            Report(Connection.Connected);
-                        });
-                        break;
+                            using var pipe = connectPipe == null ? await OpenPipeAsync(i, token) : await connectPipe(i, token);
+                            if (source.ProbeOnly)
+                                accepted = ready = await ProbeAsync(pipe, source.Id, token);
+                            else
+                                await SessionAsync(pipe, source.Id, () => source.Latest, source.Changes.Reader, token, activity =>
+                                {
+                                    accepted = true;
+                                    source.Acknowledged = activity;
+                                    Report(Connection.Connected);
+                                });
+                        }
+                        catch (Exception ex) when ((ex is TimeoutException || TransportError(ex)) && !token.IsCancellationRequested)
+                        { }
+                        if (accepted) break; // an established session ended; retry normally
                     }
                 }
                 catch (Exception ex) when (TransportError(ex)) { }
@@ -224,6 +235,14 @@ internal sealed class DiscordPresence(string pipePrefix = "discord-ipc-") : IDis
             }
             if (finished) NotifyChanged();
         }
+    }
+
+    private async Task<Stream> OpenPipeAsync(int index, CancellationToken token)
+    {
+        var pipe = new NamedPipeClientStream(".", pipePrefix + index, PipeDirection.InOut,
+            PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
+        try { await pipe.ConnectAsync(100, token); return pipe; }
+        catch { pipe.Dispose(); throw; }
     }
 
     private static bool TransportError(Exception ex) => ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException

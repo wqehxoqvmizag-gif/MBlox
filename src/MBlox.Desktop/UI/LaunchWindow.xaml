@@ -247,6 +247,7 @@
         <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
          <TextBlock Text="{DynamicResource BrowserTitle}" FontWeight="SemiBold"/>
          <TextBlock Text="{DynamicResource BrowserHint}" TextWrapping="Wrap" Style="{StaticResource Muted}"/>
+         <TextBlock Name="BrowserStatusText" Text="{DynamicResource BrowserStatusUnknown}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,6,0,0" Loaded="BrowserStatusLoaded" IsVisibleChanged="BrowserStatusVisibilityChanged" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
        </DockPanel></Border>
        <CheckBox Style="{StaticResource Switch}" Name="Probe" Content="{DynamicResource Text44}" Click="ChangeProbe"/>

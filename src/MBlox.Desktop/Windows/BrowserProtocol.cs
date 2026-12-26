@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security;
+using System.Text;
 using Microsoft.Win32;
 
 namespace MBlox.Desktop.Windows;
@@ -20,6 +21,109 @@ internal static class BrowserProtocol
     private const string Capabilities = @"Software\MBlox\BrowserCapabilities";
     private const string Registered = @"Software\RegisteredApplications";
     private const string AppName = "MBlox";
+    private const string Scheme = "roblox-player";
+    private const uint AssocfIsProtocol = 0x1000, AssocfIgnoreUnknown = 0x400, AssocfNoFixups = 0x100;
+    private const uint AssocstrCommand = 1, AssocstrProgId = 20;
+
+    internal enum IntegrationStatus { NotRegistered, ChooseInWindows, Active, NeedsRepair, CheckFailed }
+
+    // Values collected read-only from HKCU; no UserChoice edits. Kept separate
+    // from the Shell's effective association so a registered candidate cannot
+    // be mistaken for the handler that Windows will actually launch.
+    internal readonly record struct Candidate(bool HasProgId, string? Command, bool HasCapabilities,
+        string? OwnerCommand, string? Association, string? RegisteredPath);
+
+    internal static IntegrationStatus ClassifyIntegration(Candidate candidate, string expected,
+        string? effectiveProgId, string? effectiveCommand, bool querySucceeded)
+    {
+        bool complete = candidate.HasProgId && candidate.HasCapabilities &&
+            SameValue(candidate.Command, expected) && SameValue(candidate.OwnerCommand, expected) &&
+            SameValue(candidate.Association, ProgId) && SameValue(candidate.RegisteredPath, Capabilities);
+        bool isOurs = SameValue(effectiveProgId, ProgId);
+        bool active = isOurs && SameValue(effectiveCommand, expected);
+        if (complete && active && querySucceeded) return IntegrationStatus.Active;
+        if (complete) return !querySucceeded ? IntegrationStatus.CheckFailed :
+            isOurs ? IntegrationStatus.NeedsRepair : IntegrationStatus.ChooseInWindows;
+        if (isOurs || candidate.HasProgId || candidate.HasCapabilities || candidate.RegisteredPath != null)
+            return IntegrationStatus.NeedsRepair;
+        return querySucceeded ? IntegrationStatus.NotRegistered : IntegrationStatus.CheckFailed;
+    }
+
+    internal static IntegrationStatus GetIntegrationStatus()
+    {
+        if (!OperatingSystem.IsWindows() || CurrentCommand() is not string command) return IntegrationStatus.CheckFailed;
+        try
+        {
+            using var user = Registry.CurrentUser;
+            var candidate = ReadCandidate(user);
+            bool progKnown = TryQueryAssociation(AssocstrProgId, out var effectiveProgId);
+            // Another ProgID means this candidate will not receive the website URI.
+            // Only inspect the command if the Shell says it selected our ProgID.
+            string? effectiveCommand = null;
+            bool commandKnown = !SameValue(effectiveProgId, ProgId) || TryQueryAssociation(AssocstrCommand, out effectiveCommand);
+            return ClassifyIntegration(candidate, command, effectiveProgId, effectiveCommand, progKnown && commandKnown);
+        }
+        catch (Exception e) when (IsExpected(e)) { return IntegrationStatus.CheckFailed; }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static Candidate ReadCandidate(RegistryKey user)
+    {
+        using var prog = user.OpenSubKey(Classes);
+        using var open = prog?.OpenSubKey(@"shell\open\command");
+        using var caps = user.OpenSubKey(Capabilities);
+        using var urls = caps?.OpenSubKey("URLAssociations");
+        using var apps = user.OpenSubKey(Registered);
+        return new(prog != null, ReadValue(open, null), caps != null, ReadValue(caps, "OwnerCommand"),
+            ReadValue(urls, Scheme), ReadValue(apps, AppName));
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string? ReadValue(RegistryKey? key, string? name) =>
+        key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) switch
+        {
+            null => null,
+            string text => text,
+            _ => "" // unexpected registry type is a conflict, not a missing value
+        };
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int AssocQueryStringW(uint flags, uint str, string association, string? extra,
+        [Out] StringBuilder output, ref uint length);
+
+    [SupportedOSPlatform("windows")]
+    private static bool TryQueryAssociation(uint str, out string? value)
+    {
+        var buffer = new StringBuilder(32768);
+        uint length = (uint)buffer.Capacity;
+        // The extra parameter is an open verb for commands, not for ProgIDs.
+        int hr = AssocQueryStringW(AssocfIsProtocol | AssocfIgnoreUnknown | AssocfNoFixups, str, Scheme,
+            str == AssocstrCommand ? "open" : null, buffer, ref length);
+        value = hr == 0 ? buffer.ToString() : null;
+        // No associated app is a legitimate state, rather than a failed query.
+        return hr == 0 || hr == unchecked((int)0x80070483); // ERROR_NO_ASSOCIATION
+    }
+
+    internal static bool MayRegisterCandidate(Candidate prior, string expected, Func<string, bool> exists)
+    {
+        if (prior.RegisteredPath != null && !SameValue(prior.RegisteredPath, Capabilities)) return false;
+        if (prior.Association != null && !SameValue(prior.Association, ProgId)) return false;
+        bool commandMatches = SameValue(prior.Command, expected);
+        bool ownerMatches = SameValue(prior.OwnerCommand, expected);
+        // Complete an interrupted registration only if a remaining marker is ours.
+        if ((!prior.HasProgId || commandMatches || prior.Command == null && ownerMatches) &&
+            (!prior.HasCapabilities || ownerMatches || prior.OwnerCommand == null && commandMatches)) return true;
+        // Explicit setup may repair our own paired records from a removed install.
+        // Never overwrite another live MBlox copy or a foreign/custom command.
+        const string suffix = "\" \"%1\"";
+        string? old = prior.Command;
+        if (!prior.HasProgId || !prior.HasCapabilities || old == null || !SameValue(prior.OwnerCommand, old) ||
+            !old.StartsWith('"') || !old.EndsWith(suffix, StringComparison.Ordinal) || old.Length <= suffix.Length + 1)
+            return false;
+        string path = old[1..^suffix.Length];
+        return SameValue(RegistrationCommand(path), old) && !exists(path);
+    }
 
     // Supported website Play fields only. Other protocols, Studio and future
     // unrecognised switches must not turn M|B into a general-purpose launcher.
@@ -230,13 +334,8 @@ internal static class BrowserProtocol
         try
         {
             using var user = Registry.CurrentUser;
-            using (var prior = user.OpenSubKey(Classes))
-                if (prior != null && !HasCommand(prior, command)) return false;
-            using (var priorCaps = user.OpenSubKey(Capabilities))
-                if (priorCaps != null &&
-                    !SameValue(priorCaps.GetValue("OwnerCommand"), command)) return false;
+            if (!MayRegisterCandidate(ReadCandidate(user), command, File.Exists)) return false;
             using var apps = user.CreateSubKey(Registered);
-            if (apps.GetValue(AppName) is object old && !SameValue(old, Capabilities)) return false;
 
             using var prog = user.CreateSubKey(Classes);
             prog.SetValue(null, "M|B Roblox Player");
@@ -247,7 +346,7 @@ internal static class BrowserProtocol
             caps.SetValue("OwnerCommand", command);
             caps.SetValue("ApplicationName", AppName);
             caps.SetValue("ApplicationDescription", "Open Roblox website Play links through M|B.");
-            using (var urls = caps.CreateSubKey("URLAssociations")) urls.SetValue("roblox-player", ProgId);
+            using (var urls = caps.CreateSubKey("URLAssociations")) urls.SetValue(Scheme, ProgId);
             apps.SetValue(AppName, Capabilities);
             NotifyAssociationChange();
             return true;
@@ -294,13 +393,13 @@ internal static class BrowserProtocol
         Path.GetFileName(exe).Equals("MBlox.exe", StringComparison.OrdinalIgnoreCase) &&
         !exe.Any(c => char.IsControl(c) || c is '"' or '%') ? $"\"{exe}\" \"%1\"" : null;
 
-    internal static bool OpenDefaultApps()
+    internal static bool OpenDefaultApps(bool focusCandidate = true)
     {
         if (!OperatingSystem.IsWindows()) return false;
         try
         {
-            string settings = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
-                ? "ms-settings:defaultapps?registeredAppUser=MBlox" : "ms-settings:defaultapps";
+            string settings = focusCandidate && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+                ? "ms-settings:defaultapps?registeredAppUser=" + Uri.EscapeDataString(AppName) : "ms-settings:defaultapps";
             using var process = Process.Start(new ProcessStartInfo(settings) { UseShellExecute = true });
             return true;
         }
